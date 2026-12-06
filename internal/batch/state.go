@@ -1,10 +1,7 @@
 package batch
 
 import (
-	"bytes"
 	"errors"
-	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 )
@@ -39,26 +36,27 @@ func (r *Repository) State(key Key) (State, error) {
 	if key == DefaultBranch || !r.OnOrigin(key) {
 		return State{}, nil
 	}
-	main, err := r.mainBranch()
+	name, err := r.defaultBranch()
 	if err != nil {
 		return State{}, err
 	}
-	merged, files, err := r.mergeTree("origin/"+main, "origin/"+string(key))
+	onto, batch := "origin/"+name, "origin/"+string(key)
+	merged, files, err := r.mergeTree(onto, batch)
 	if err != nil {
 		return State{}, err
 	}
 	if files != nil {
-		base, err := run(r.root, nil, "merge-base", "origin/"+main, "origin/"+string(key))
+		base, err := run(r.root, nil, "merge-base", onto, batch)
 		if err != nil {
 			return State{}, err
 		}
-		head, err := run(r.root, nil, "rev-parse", "origin/"+string(key))
+		head, err := run(r.root, nil, "rev-parse", batch)
 		if err != nil {
 			return State{}, err
 		}
 		return State{Standing: ConflictingBatch, Files: files, Base: base, Head: head}, nil
 	}
-	tree, err := run(r.root, nil, "rev-parse", "origin/"+main+"^{tree}")
+	tree, err := run(r.root, nil, "rev-parse", onto+"^{tree}")
 	if err != nil {
 		return State{}, err
 	}
@@ -71,14 +69,8 @@ func (r *Repository) State(key Key) (State, error) {
 // mergeTree merges the commits a and b without touching any worktree and answers the merged tree, or, when they
 // conflict, the files that conflict.
 func (r *Repository) mergeTree(a, b string) (tree string, conflicts []string, err error) {
-	args := []string{"merge-tree", "--write-tree", "--name-only", "--no-messages", a, b}
-	cmd := exec.Command("git", args...)
-	cmd.Dir = r.root
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	var out, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &stderr
-	err = cmd.Run()
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	out, err := output(r.root, nil, "merge-tree", "--write-tree", "--name-only", "--no-messages", a, b)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -86,17 +78,5 @@ func (r *Repository) mergeTree(a, b string) (tree string, conflicts []string, er
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
 		return "", lines[1:], nil
 	}
-	return "", nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
-}
-
-// mainBranch is the Default Branch's name as defaultBranch last learned it from origin, asked of origin when it has
-// not yet.
-func (r *Repository) mainBranch() (string, error) {
-	r.mu.Lock()
-	main := r.main
-	r.mu.Unlock()
-	if main != "" {
-		return main, nil
-	}
-	return r.defaultBranch()
+	return "", nil, err
 }
