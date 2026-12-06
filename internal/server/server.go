@@ -154,7 +154,7 @@ func (o Options) servePage(w http.ResponseWriter, r *http.Request) {
 }
 
 // viewKey is the key of the view a request on behalf of p reads, one rule for the page and every MCP tool: a Writer's
-// own Batch, the default branch with their unmerged Changes on top, once origin has it; otherwise the default branch
+// own Batch, the Default Branch with their unmerged Changes on top, once origin has it; otherwise the Default Branch
 // alone, and unmade is the Writer's Batch, which their first Change makes.
 func (o Options) viewKey(p person.Person) (k, unmade batch.Key) {
 	k, err := o.batchOf(p)

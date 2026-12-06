@@ -334,7 +334,7 @@ func conflict(t *testing.T, cs *mcp.ClientSession, origin string) {
 	commitFiles(t, dir, "Mirror", map[string]string{"GLOSSARY.md": mirrored(string(text))})
 }
 
-const conflicting = "The Batch " + adas + " conflicts with the default branch main in GLOSSARY.md, so Changes " +
+const conflicting = "The Batch " + adas + " conflicts with the Default Branch main in GLOSSARY.md, so Changes " +
 	"land on it without main merged in until a Maintainer merges main into " + adas + " and pushes."
 
 func TestAChangeWhileTheBatchConflictsLandsOnTheBatchAsOriginHasItAndAResolutionMergesTheDefaultBranchAgain(t *testing.T) {

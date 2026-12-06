@@ -74,7 +74,7 @@ func KeyFor(email string) (Key, error) {
 // String names the view k keys in a sentence: the Default Branch, or the Batch and its branch.
 func (k Key) String() string {
 	if k == DefaultBranch {
-		return "the default branch"
+		return "the Default Branch"
 	}
 	return "the Batch " + string(k)
 }
@@ -259,7 +259,7 @@ func (v *View) note(err error) {
 // Batch on origin, so reads never show a Change origin does not have. The view on DefaultBranch refuses every Change.
 func (v *View) Change(author Identity, apply func() (Commit, error)) (Landed, error) {
 	if v.key == DefaultBranch {
-		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the default branch.")
+		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the Default Branch.")
 	}
 	landed, err := v.land(author, apply)
 	var rejected *rejectedPush
@@ -358,7 +358,7 @@ type conflict struct {
 }
 
 func (c *conflict) Error() string {
-	return fmt.Sprintf("The Batch %s conflicts with the default branch %s in %s, so Changes land on it without %s "+
+	return fmt.Sprintf("The Batch %s conflicts with the Default Branch %s in %s, so Changes land on it without %s "+
 		"merged in until a Maintainer merges %s into %s and pushes.", string(c.batch), c.defaultName,
 		prose.List(c.files), c.defaultName, c.defaultName, string(c.batch))
 }
@@ -374,7 +374,7 @@ func (v *View) mergeDefault(defaultName string) error {
 	files, _ := v.git(nil, "diff", "--name-only", "--diff-filter=U")
 	_, _ = v.git(nil, "merge", "--abort")
 	if files == "" {
-		return fmt.Errorf("merge the default branch %s into %s: %w", defaultName, v.key, err)
+		return fmt.Errorf("merge the Default Branch %s into %s: %w", defaultName, v.key, err)
 	}
 	return &conflict{batch: v.key, defaultName: defaultName, files: strings.Fields(files)}
 }
