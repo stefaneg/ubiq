@@ -33,7 +33,7 @@ var everyone = people{"ada": ada.p, "grace": grace, "bob": bob.p}
 // grace is a second Writer, with her own Batch.
 var grace = person.Person{Name: "Grace Hopper", Email: "Grace.Hopper@example.com", Role: person.Writer}
 
-const graces = "ubiq/grace-hopper-example-com"
+const graces = "ubiq/grace.hopper@example.com"
 
 // onBehalfOf sends every request on behalf of the Person named, or of no Person when it is empty, through a proxy's
 // Host.
@@ -371,6 +371,38 @@ func TestAWriterWithNoEmailIsRefusedAndReadsTheDefaultBranch(t *testing.T) {
 	assert.NotContains(t, glossarytest.Git(t, "", "--git-dir", origin, "branch"), "ubiq/")
 	assert.Contains(t, lookedUp(t, cs, "Tag"), "Tag (Common › Image References)")
 	assert.Contains(t, cs.InitializeResult().Instructions, "branch main ")
+}
+
+func TestWritersWhoseEmailsDifferOnlyInPunctuationHaveTheirOwnBatches(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	url, _, _ := serveOrigin(t, origin, people{
+		"dot":    {Name: "Dot", Email: "A.B@x.com", Role: person.Writer},
+		"hyphen": {Name: "Hyphen", Email: "a-b@x.com", Role: person.Writer},
+	})
+	dot, hyphen := connectVia(t, url, onBehalfOf("dot")), connectVia(t, url, onBehalfOf("hyphen"))
+
+	assert.Contains(t, define(t, dot, "Digest", "A content hash."), "on the Batch ubiq/a.b@x.com.")
+	assert.Contains(t, define(t, hyphen, "Registry", "A server."), "on the Batch ubiq/a-b@x.com.")
+	assert.NotContains(t, lookedUp(t, dot, "Registry"), "A server.")
+	assert.NotContains(t, lookedUp(t, hyphen, "Digest"), "A content hash.")
+}
+
+func TestAWriterWhoseEmailCannotNameABranchIsRefusedSayingWhy(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	for email, why := range map[string]string{
+		"a b@x.com":  "Ann's email a b@x.com holds a character other than a letter, a digit, or one of . @ + _ and -",
+		"a/b@x.com":  "Ann's email a/b@x.com holds a character other than a letter, a digit, or one of . @ + _ and -",
+		"a..b@x.com": "Ann's email a..b@x.com makes ubiq/a..b@x.com, which git refuses as a branch name",
+		"ann@x.lock": "Ann's email ann@x.lock makes ubiq/ann@x.lock, which git refuses as a branch name",
+	} {
+		url, _, _ := serveOrigin(t, origin, resolver{p: person.Person{Name: "Ann", Email: email, Role: person.Writer}})
+		cs := connect(t, url)
+		text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Digest", "definition": "A hash."})
+		assert.True(t, isErr, email)
+		assert.Equal(t, why+", so there is no Batch for their Changes to land on.", text)
+		assert.Contains(t, lookedUp(t, cs, "Tag"), "Tag (Common › Image References)", "Ann reads the default branch")
+	}
+	assert.NotContains(t, glossarytest.Git(t, "", "--git-dir", origin, "branch"), "ubiq/")
 }
 
 func TestARequestWhoseViewCannotOpenIsRefusedWithAReason(t *testing.T) {

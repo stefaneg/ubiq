@@ -27,7 +27,7 @@ var (
 )
 
 // adas is Ada's Batch, named from her email.
-const adas = "ubiq/ada-example-com"
+const adas = "ubiq/ada@example.com"
 
 // serveOrigin stands the Server up over a clone of origin it makes in a temp dir, learning every Person from r, and
 // returns its URL, the clone and what it logs.

@@ -20,7 +20,7 @@ import (
 	"github.com/stefaneg/ubiq/internal/prose"
 )
 
-// prefix names every Batch: ubiq/<email-slug>.
+// prefix names every Batch: ubiq/<email>.
 const prefix = "ubiq/"
 
 // Identity is a git identity: a Person's, as a Change's author, or the Server's, as its committer.
@@ -49,27 +49,25 @@ type Key string
 // there.
 const DefaultBranch Key = ""
 
-// KeyFor is the key of the Batch of the Person whose email is email, ubiq/<email-slug>: the email lowercased, with
-// every run of characters that are neither letters nor digits made one hyphen and none at either end. It is false when
-// email has no letters or digits, and the Person then has no Batch.
-func KeyFor(email string) (Key, bool) {
-	var b strings.Builder
-	hyphen := false
-	for _, r := range strings.ToLower(email) {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-			hyphen = true
-			continue
-		}
-		if hyphen && b.Len() > 0 {
-			b.WriteByte('-')
-		}
-		hyphen = false
-		b.WriteRune(r)
+// KeyFor is the key of the Batch of the Person whose email is email, ubiq/<email>: the email lowercased and otherwise
+// as it is, so that two emails never share a Batch. The error says why the Person has no Batch, as the end of a
+// sentence about them: their identity carries no email, the email holds a character other than a letter, a digit, or
+// one of . @ + _ and -, or git refuses the name it makes as a branch name.
+func KeyFor(email string) (Key, error) {
+	if email == "" {
+		return DefaultBranch, errors.New("identity carries no email")
 	}
-	if b.Len() == 0 {
-		return DefaultBranch, false
+	for _, r := range email {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(".@+_-", r) {
+			return DefaultBranch, fmt.Errorf("email %s holds a character other than a letter, a digit, or one of "+
+				". @ + _ and -", email)
+		}
 	}
-	return Key(prefix + b.String()), true
+	k := Key(prefix + strings.ToLower(email))
+	if err := exec.Command("git", "check-ref-format", "refs/heads/"+string(k)).Run(); err != nil {
+		return DefaultBranch, fmt.Errorf("email %s makes %s, which git refuses as a branch name", email, string(k))
+	}
+	return k, nil
 }
 
 // String names the view k keys in a sentence: the default branch, or the Batch and its branch.

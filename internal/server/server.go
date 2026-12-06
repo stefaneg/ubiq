@@ -129,7 +129,7 @@ func (o Options) viewKey(p person.Person) batch.Key {
 	return k
 }
 
-// batchOf is the Batch p's Changes land on, or why p has none: p is a Reader, or p's identity carries no email.
+// batchOf is the Batch p's Changes land on, or why p has none: p is a Reader, or p's email names no Batch.
 func (o Options) batchOf(p person.Person) (batch.Key, error) {
 	if p.Role != person.Writer {
 		values := strings.Join(o.Writers.Values, ", ")
@@ -139,10 +139,10 @@ func (o Options) batchOf(p person.Person) (batch.Key, error) {
 		return batch.DefaultBranch, fmt.Errorf("%s is a Reader here, and only a Person whose %s claim holds %s may "+
 			"make Changes.", called(p), o.Writers.Claim, values)
 	}
-	k, ok := batch.KeyFor(p.Email)
-	if !ok {
-		return batch.DefaultBranch, fmt.Errorf("%s's identity carries no email, so there is no Batch for their "+
-			"Changes to land on.", called(p))
+	k, err := batch.KeyFor(p.Email)
+	if err != nil {
+		return batch.DefaultBranch, fmt.Errorf("%s's %s, so there is no Batch for their Changes to land on.", called(p),
+			err)
 	}
 	return k, nil
 }
