@@ -171,7 +171,7 @@ func TestAPushRejectedBecauseOriginMovedIsRetriedAfterAFetch(t *testing.T) {
 		"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n" +
 		"[ -e '" + marker + "' ] && exit 0\n" +
 		"touch '" + marker + "'\n" +
-		"git -C '" + other + "' push --quiet origin ubiq/ada-example-com\n"})
+		"git -C '" + other + "' push --quiet origin " + adas + "\n"})
 	require.NoError(t, os.Chmod(filepath.Join(root, ".git/hooks/pre-push"), 0o755))
 
 	define(t, cs, "Registry", "A server that holds Repositories.")
@@ -188,7 +188,7 @@ func TestAPushRejectedTwiceIsRefusedAndReadsNeverShowTheChange(t *testing.T) {
 
 	text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Digest", "definition": "A content hash."})
 	assert.True(t, isErr)
-	assert.Equal(t, "Origin refused the push to the Batch ubiq/ada-example-com twice, so the Change did not land.", text)
+	assert.Equal(t, "Origin refused the push to the Batch "+adas+" twice, so the Change did not land.", text)
 	assert.Contains(t, log.String(), "origin is read-only", "the reason is logged for a Maintainer")
 	text, isErr = call(t, cs, "lookup", map[string]any{"words": []string{"Digest"}})
 	assert.False(t, isErr)

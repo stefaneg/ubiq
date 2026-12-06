@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -34,21 +35,16 @@ var grace = person.Person{Name: "Grace Hopper", Email: "Grace.Hopper@example.com
 
 const graces = "ubiq/grace-hopper-example-com"
 
-// as sends every request as the Person named, through a proxy's Host.
-type as string
+// onBehalfOf sends every request on behalf of the Person named, or of no Person when it is empty, through a proxy's
+// Host.
+type onBehalfOf string
 
-func (name as) RoundTrip(r *http.Request) (*http.Response, error) {
+func (name onBehalfOf) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	if name != "" {
 		r.Header.Set("X-Person", string(name))
 	}
 	return hostRewriter{"mcp.glossary.example.com"}.RoundTrip(r)
-}
-
-// connectAs opens an MCP session to the Server at url as the Person named, or with no Person when name is empty.
-func connectAs(t *testing.T, url string, name as) *mcp.ClientSession {
-	t.Helper()
-	return connectVia(t, url, name)
 }
 
 // lookedUp is what lookup answers cs for word.
@@ -94,7 +90,7 @@ func ancestor(origin, a, b string) bool {
 func TestAWritersChangeShowsInTheirNextReadsAndNoOneElses(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, _, _ := serveOrigin(t, origin, everyone)
-	asAda := connectAs(t, url, "ada")
+	asAda := connectVia(t, url, onBehalfOf("ada"))
 	define(t, asAda, "Digest", "A content hash.")
 
 	assert.Contains(t, lookedUp(t, asAda, "Digest"), "A content hash.")
@@ -102,8 +98,8 @@ func TestAWritersChangeShowsInTheirNextReadsAndNoOneElses(t *testing.T) {
 	assert.Contains(t, text, "Digest (Common)")
 	text, _ = call(t, asAda, "health", nil)
 	assert.Contains(t, text, ": orphan: Digest:")
-	for _, other := range []as{"grace", "bob", ""} {
-		cs := connectAs(t, url, other)
+	for _, other := range []onBehalfOf{"grace", "bob", ""} {
+		cs := connectVia(t, url, other)
 		assert.NotContains(t, lookedUp(t, cs, "Digest"), "A content hash.", other)
 		text, _ := call(t, cs, "check", map[string]any{"text": "pin the Digest"})
 		assert.NotContains(t, text, "Digest (Common)", other)
@@ -116,7 +112,7 @@ func TestTwoWritersChangesLandOnTheirOwnBatchesAndNeitherSeesTheOthers(t *testin
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	main := onOrigin(t, origin, "%H", "main")
 	url, _, _ := serveOrigin(t, origin, everyone)
-	asAda, asGrace := connectAs(t, url, "ada"), connectAs(t, url, "grace")
+	asAda, asGrace := connectVia(t, url, onBehalfOf("ada")), connectVia(t, url, onBehalfOf("grace"))
 	define(t, asAda, "Digest", "A content hash.")
 	assert.Contains(t, define(t, asGrace, "Registry", "A server."), "on the Batch "+graces+".")
 
@@ -133,8 +129,8 @@ func TestTwoWritersConcurrentChangesBothLand(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, _, _ := serveOrigin(t, origin, everyone)
 	var wg sync.WaitGroup
-	for name, term := range map[as]string{"ada": "Digest", "grace": "Registry"} {
-		cs := connectAs(t, url, name)
+	for name, term := range map[onBehalfOf]string{"ada": "Digest", "grace": "Registry"} {
+		cs := connectVia(t, url, name)
 		wg.Go(func() {
 			res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "define_term",
 				Arguments: map[string]any{"context": "Common", "name": term, "definition": "A thing."}})
@@ -150,9 +146,9 @@ func TestTwoWritersConcurrentChangesBothLand(t *testing.T) {
 
 func TestTheInstructionsNameTheBranchTheCallerReads(t *testing.T) {
 	url, _, _ := serveOrigin(t, glossarytest.Origin(t, glossarytest.Root(t)), everyone)
-	assert.Contains(t, connectAs(t, url, "ada").InitializeResult().Instructions, "branch "+adas+" ")
-	assert.Contains(t, connectAs(t, url, "bob").InitializeResult().Instructions, "branch main ")
-	assert.Contains(t, connectAs(t, url, "").InitializeResult().Instructions, "branch main ")
+	assert.Contains(t, connectVia(t, url, onBehalfOf("ada")).InitializeResult().Instructions, "branch "+adas+" ")
+	assert.Contains(t, connectVia(t, url, onBehalfOf("bob")).InitializeResult().Instructions, "branch main ")
+	assert.Contains(t, connectVia(t, url, onBehalfOf("")).InitializeResult().Instructions, "branch main ")
 }
 
 // mergeStyles merge a Batch into the default branch on origin the ways a Maintainer may.
@@ -269,13 +265,13 @@ func TestAChangeWhileTheBatchConflictsIsRefusedAndAResolutionLetsTheNextOneLand(
 func TestAConflictOnOneWritersBatchRefusesOnlyTheirChanges(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, _, _ := serveOrigin(t, origin, everyone)
-	asAda := connectAs(t, url, "ada")
+	asAda := connectVia(t, url, onBehalfOf("ada"))
 	conflict(t, asAda, origin)
 
 	text, isErr := call(t, asAda, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
 	assert.True(t, isErr)
 	assert.Equal(t, refusal, text)
-	assert.Contains(t, define(t, connectAs(t, url, "grace"), "Registry", "A server."), "on the Batch "+graces+".")
+	assert.Contains(t, define(t, connectVia(t, url, onBehalfOf("grace")), "Registry", "A server."), "on the Batch "+graces+".")
 	assert.Contains(t, glossarytest.Git(t, "", "--git-dir", origin, "show", graces+":GLOSSARY.md"), "**Mirror**")
 }
 
@@ -399,25 +395,24 @@ func TestARequestWhoseViewCannotOpenIsRefusedWithAReason(t *testing.T) {
 
 // pageAs is the glossary page the Server at url serves the Person named, or a request with no Person when name is
 // empty.
-func pageAs(t *testing.T, url string, name as) string {
+func pageAs(t *testing.T, url string, name onBehalfOf) string {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url+"/", nil)
+	res, err := (&http.Client{Transport: name}).Get(url + "/")
 	require.NoError(t, err)
-	if name != "" {
-		req.Header.Set("X-Person", string(name))
-	}
-	status, body := do(t, req)
-	require.Equal(t, http.StatusOK, status, body)
-	return body
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, res.StatusCode, string(body))
+	return string(body)
 }
 
 func TestAWritersChangeShowsOnThePageTheyLoadAndNoOneElses(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, _, _ := serveOrigin(t, origin, everyone)
-	define(t, connectAs(t, url, "ada"), "Digest", "A content hash.")
+	define(t, connectVia(t, url, onBehalfOf("ada")), "Digest", "A content hash.")
 
 	assert.True(t, strings.Contains(pageAs(t, url, "ada"), "A content hash."), "Ada's page shows her Change")
-	for _, other := range []as{"grace", "bob", ""} {
+	for _, other := range []onBehalfOf{"grace", "bob", ""} {
 		page := pageAs(t, url, other)
 		assert.True(t, strings.Contains(page, `"common/tag"`), "%q's page shows the default branch", other)
 		assert.False(t, strings.Contains(page, "A content hash."), "%q's page shows Ada's Change", other)
@@ -427,13 +422,13 @@ func TestAWritersChangeShowsOnThePageTheyLoadAndNoOneElses(t *testing.T) {
 func TestThePageAndLookupShowOnePersonTheSameTerms(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, _, _ := serveOrigin(t, origin, everyone)
-	define(t, connectAs(t, url, "ada"), "Digest", "A content hash.")
-	define(t, connectAs(t, url, "grace"), "Registry", "A server.")
+	define(t, connectVia(t, url, onBehalfOf("ada")), "Digest", "A content hash.")
+	define(t, connectVia(t, url, onBehalfOf("grace")), "Registry", "A server.")
 	definitions := map[string]string{"Digest": "A content hash.", "Registry": "A server."}
-	sees := map[as][]string{"ada": {"Digest"}, "grace": {"Registry"}, "bob": nil, "": nil}
+	sees := map[onBehalfOf][]string{"ada": {"Digest"}, "grace": {"Registry"}, "bob": nil, "": nil}
 
 	for name, seen := range sees {
-		page, cs := pageAs(t, url, name), connectAs(t, url, name)
+		page, cs := pageAs(t, url, name), connectVia(t, url, name)
 		for term, definition := range definitions {
 			want := slices.Contains(seen, term)
 			assert.Equal(t, want, strings.Contains(page, definition), "%q's page shows %s", name, term)
