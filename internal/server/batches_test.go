@@ -334,48 +334,44 @@ func conflict(t *testing.T, cs *mcp.ClientSession, origin string) {
 	commitFiles(t, dir, "Mirror", map[string]string{"GLOSSARY.md": mirrored(string(text))})
 }
 
-const refusal = "The Batch " + adas + " conflicts with the default branch main in GLOSSARY.md, so Changes are " +
-	"refused until a Maintainer merges main into " + adas + " and pushes."
+const conflicting = "The Batch " + adas + " conflicts with the default branch main in GLOSSARY.md, so Changes " +
+	"land on it without main merged in until a Maintainer merges main into " + adas + " and pushes."
 
-func TestAChangeWhileTheBatchConflictsIsRefusedAndAResolutionLetsTheNextOneLand(t *testing.T) {
+func TestAChangeWhileTheBatchConflictsLandsOnTheBatchAsOriginHasItAndAResolutionMergesTheDefaultBranchAgain(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, _, _ := serveOrigin(t, origin, ada)
 	cs := connect(t, url)
 	conflict(t, cs, origin)
+	before := onOrigin(t, origin, "%H", adas)
 
-	text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
+	assert.Contains(t, define(t, cs, "Registry", "A server."), "on the Batch "+adas+".")
+	assert.Equal(t, before, onOrigin(t, origin, "%P", adas), "the Change lands on the Batch as origin has it")
+	assert.Equal(t, "Define Term Registry", onOrigin(t, origin, "%s", adas))
+	assert.False(t, ancestor(origin, "main", adas), "the default branch is not merged in")
+
+	// While the conflict lasts, the View is the Batch alone, Lookups and refusals included.
+	assert.Contains(t, lookedUp(t, cs, "Registry"), "A server.")
+	assert.Contains(t, lookedUp(t, cs, "Digest"), "A content hash.")
+	assert.NotContains(t, lookedUp(t, cs, "Mirror"), "A copy.")
+	assert.NotContains(t, pageAs(t, url, ""), "<<<<<<<", "no merge is left half done")
+	text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Digest", "definition": "A hash."})
 	assert.True(t, isErr)
-	assert.Equal(t, noticed(refusal), text)
-	assert.Equal(t, "Define Term Digest", onOrigin(t, origin, "%s", adas))
-	assert.Contains(t, lookedUp(t, cs, "Digest"), "A content hash.", "reads continue")
+	assert.Equal(t, noticed("The Term Digest already exists in Common."), text)
+	assert.Contains(t, define(t, cs, "Mirror", "A reflection."), "on the Batch "+adas+".")
+	assert.Contains(t, lookedUp(t, cs, "Mirror"), "A reflection.")
 
-	// A Maintainer resolves the conflict on the Batch, keeping both Terms.
+	// A Maintainer resolves the conflict on the Batch, keeping the default branch's Mirror.
 	dir := maintainer(t, origin)
 	glossarytest.Git(t, dir, "checkout", "--quiet", "-b", adas, "origin/"+adas)
 	assert.Error(t, exec.Command("git", "-C", dir, "merge", "--quiet", "origin/main").Run())
-	batch := glossarytest.Git(t, dir, "show", "origin/"+adas+":GLOSSARY.md")
-	glossarytest.WriteTree(t, dir, map[string]string{"GLOSSARY.md": mirrored(batch + "\n")})
+	glossarytest.Git(t, dir, "checkout", "--quiet", "--theirs", "GLOSSARY.md")
 	glossarytest.Git(t, dir, "commit", "--quiet", "--all", "--no-edit")
 	glossarytest.Git(t, dir, "push", "--quiet", "origin", adas)
+	develop(t, origin)
 
-	assert.Contains(t, define(t, cs, "Registry", "A server."), "on the Batch "+adas+".")
-	glossary := glossarytest.Git(t, "", "--git-dir", origin, "show", adas+":GLOSSARY.md")
-	for _, term := range []string{"**Digest**", "**Mirror**", "**Registry**"} {
-		assert.Contains(t, glossary, term)
-	}
-}
-
-func TestAConflictOnOneWritersBatchRefusesOnlyTheirChanges(t *testing.T) {
-	origin := glossarytest.Origin(t, glossarytest.Root(t))
-	url, _, _ := serveOrigin(t, origin, everyone)
-	asAda := connectVia(t, url, onBehalfOf("ada"))
-	conflict(t, asAda, origin)
-
-	text, isErr := call(t, asAda, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
-	assert.True(t, isErr)
-	assert.Equal(t, noticed(refusal), text)
-	assert.Contains(t, define(t, connectVia(t, url, onBehalfOf("grace")), "Registry", "A server."), "on the Batch "+graces+".")
-	assert.Contains(t, glossarytest.Git(t, "", "--git-dir", origin, "show", graces+":GLOSSARY.md"), "**Mirror**")
+	assert.Contains(t, define(t, cs, "Tracker", "A follower."), "on the Batch "+adas+".")
+	assert.True(t, ancestor(origin, "main", adas), "the default branch is merged in again")
+	assert.Contains(t, lookedUp(t, cs, "Mirror"), "A copy.")
 }
 
 func TestEmptyInputIsRefusedForWhatItIsEvenWhileTheBatchConflicts(t *testing.T) {
@@ -412,11 +408,10 @@ func TestAConflictFoundWhenAServerFirstReadsTheBatchIsLoggedAndReadsKeepAnswerin
 	url, _, log := serveOrigin(t, origin, ada)
 	status, _ := get(t, url)
 	assert.Equal(t, 200, status)
-	assert.Contains(t, log.String(), refusal+"\n")
+	assert.Contains(t, log.String(), conflicting+"\n")
 	cs := connect(t, url)
 	assert.Contains(t, lookedUp(t, cs, "Digest"), "A content hash.", "the clone serves the Batch as it stands")
-	text, _ := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
-	assert.Equal(t, noticed(refusal), text)
+	assert.Contains(t, define(t, cs, "Registry", "A server."), "on the Batch "+adas+".")
 }
 
 // serveRepository stands the Server up over a clone of origin, as serveOrigin does, and returns its URL, its Batch
@@ -459,12 +454,11 @@ func TestAConflictIsLoggedOnceUntilItChanges(t *testing.T) {
 
 	url, repo, log := serveRepository(t, origin, ada)
 	cs := connect(t, url)
-	for range 2 {
+	for _, term := range []string{"Registry", "Tracker"} {
 		repo.Refresh()
-		text, _ := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
-		assert.Equal(t, noticed(refusal), text)
+		define(t, cs, term, "A thing.")
 	}
-	assert.Equal(t, 1, strings.Count(log.String(), refusal))
+	assert.Equal(t, 1, strings.Count(log.String(), conflicting))
 }
 
 func TestAWriterWithNoEmailIsRefusedAndReadsTheDefaultBranch(t *testing.T) {

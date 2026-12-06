@@ -238,7 +238,7 @@ func (v *View) note(err error) {
 }
 
 // Change lands one Change in the Batch the view is on: it fetches origin and checks the Batch out with the default
-// branch merged in, runs apply on the view, and commits what apply changed, authored by author and committed by the
+// branch merged in, or alone when that merge conflicts, runs apply on the view, and commits what apply changed, authored by author and committed by the
 // Server, then pushes. When origin refuses the push because the Batch moved, it fetches and runs apply once more on
 // the Batch as it now is; when origin refuses that push too, the Change is refused and git's reason logged. When
 // apply fails or the push is refused, nothing lands and the view is left as the Batch on origin, so reads never show
@@ -274,7 +274,8 @@ func (v *View) land(author Identity, apply func() (Commit, error)) (Landed, erro
 		err = v.update()
 	}
 	v.note(err)
-	if err != nil {
+	var conflicting *conflict
+	if err != nil && !errors.As(err, &conflicting) {
 		return Landed{}, err
 	}
 	c, err := apply()
@@ -303,7 +304,8 @@ func (v *View) push() error {
 }
 
 // update checks out what the view's key names, as the clone last fetched it: for DefaultBranch, the default branch as
-// origin has it; for a Person's Batch, that Batch with the default branch merged in.
+// origin has it; for a Person's Batch, that Batch with the default branch merged in, or, when the merge conflicts,
+// the Batch alone as origin has it and a *conflict saying so.
 func (v *View) update() error {
 	main, err := v.defaultBranch()
 	if err != nil {
@@ -327,8 +329,22 @@ func (v *View) checkoutBatch(main string) error {
 	return v.checkout(string(v.key), start)
 }
 
-// mergeDefault merges the default branch main into the view's Batch. A merge in conflict is aborted and refuses,
-// naming the conflicting files.
+// conflict is a Batch the default branch does not merge into cleanly. The view is then the Batch alone, as origin
+// has it, and a Change still lands on it; see docs/adr/0011-a-batch-in-conflict-still-takes-changes.md.
+type conflict struct {
+	batch Key
+	main  string
+	files []string
+}
+
+func (c *conflict) Error() string {
+	return fmt.Sprintf("The Batch %s conflicts with the default branch %s in %s, so Changes land on it without %s "+
+		"merged in until a Maintainer merges %s into %s and pushes.", string(c.batch), c.main, prose.List(c.files),
+		c.main, c.main, string(c.batch))
+}
+
+// mergeDefault merges the default branch main into the view's Batch. A merge in conflict is aborted, leaving the
+// Batch as it was, and answers a *conflict naming the conflicting files.
 func (v *View) mergeDefault(main string) error {
 	_, err := v.git(v.repo.committer.env("COMMITTER", "AUTHOR"), "merge", "--quiet", "--no-edit", "origin/"+main)
 	if err == nil {
@@ -339,9 +355,7 @@ func (v *View) mergeDefault(main string) error {
 	if files == "" {
 		return fmt.Errorf("merge the default branch %s into %s: %w", main, v.key, err)
 	}
-	return fmt.Errorf("The Batch %s conflicts with the default branch %s in %s, so Changes are refused until a "+
-		"Maintainer merges %s into %s and pushes.", string(v.key), main, prose.List(strings.Fields(files)), main,
-		string(v.key))
+	return &conflict{batch: v.key, main: main, files: strings.Fields(files)}
 }
 
 // defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it.
