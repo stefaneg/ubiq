@@ -73,6 +73,9 @@ body.dragging .handle{background:#5a7399}
 .person .reading a{color:var(--muted);text-decoration:none;padding:0 .5em;border-radius:999px}
 .person .reading a:hover{color:var(--accent)}
 .person .reading a.sel{background:var(--accent-bg);color:var(--accent)}
+.person a.badge{position:relative;margin-left:.6em;padding:.05em .6em;border:1px solid var(--teal);border-radius:999px;background:var(--teal-bg);color:var(--teal);text-decoration:none;font-size:.85em;font-weight:600}
+.person a.badge:hover{background:#285049}
+.person a.badge .dot{position:absolute;top:-.25em;right:-.25em;width:.75em;height:.75em;border-radius:50%;background:#f5d14a;border:1px solid var(--bg);cursor:help}
 .search input{width:100%;padding:.55em .8em;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:1em;background:var(--panel);color:var(--fg)}
 .results{position:absolute;left:0;right:0;top:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-height:60vh;overflow:auto;display:none}
 .results a{display:flex;justify-content:space-between;padding:.4em .8em;color:inherit;text-decoration:none}
@@ -120,6 +123,12 @@ body.dragging .handle{background:#5a7399}
 .health .rule .why q{color:#c3c7cd}
 .health ul{columns:2;column-gap:2em;font-size:.92em}
 .health ul li{break-inside:avoid}
+/* the Batch's diff */
+.batch .note .name{font-weight:600}
+.batch .was{color:var(--muted);font-size:.85em;margin-right:.4em}
+.batch del{background:var(--rose-bg);color:var(--rose);text-decoration:line-through}
+.batch ins{background:var(--teal-bg);color:var(--teal);text-decoration:none}
+.batch .conflict{border-left-color:#f5d14a}
 /* svg nodes */
 .node{cursor:pointer}
 .node circle{fill:#2b2f36;stroke:#9aa0a8;stroke-width:1.5}
@@ -413,16 +422,54 @@ function healthPage() {
   }
   return h + '</div>';
 }
+// ------------------------------------------------------------------ the Batch's diff (what the `batch` tool returns)
+const BATCH = DATA.person && DATA.person.batch;
+// termRef names a Term of the diff, linked to its place on the page when the page shows it.
+const termRef = t => T[t.id] ? link(t.id) : `<span class="name">${esc(t.name)}</span>`;
+const adrRef = a => ADR[a.id] ? adrLink(a) : esc(a.title);
+// spansHtml is a revised definition before (drop 'added') or after (drop 'removed'), its changed words marked, the
+// whitespace before them not.
+const spansHtml = (spans, drop) => spans.filter(s => s.op !== drop).map(s => {
+  const [, ws, words] = s.text.match(/^(\s*)([\s\S]*)$/), tag = { removed: 'del', added: 'ins' }[s.op];
+  return tag ? `${esc(ws)}<${tag}>${esc(words)}</${tag}>` : esc(s.text);
+}).join('');
+const was = (label, before, after) => before === after ? '' : `<div class="small"><span class="was">${label} before</span>${esc(before || 'none')}</div><div class="small"><span class="was">${label} after</span>${esc(after || 'none')}</div>`;
+function batchPage() {
+  const d = BATCH.diff, n = (xs => xs || []);
+  const defined = n(d.defined), revised = n(d.revised), removed = n(d.removed), recorded = n(d.recorded), statements = n(d.statements), findings = n(d.findings);
+  let h = `<div class="card batch"><h2>Your Batch</h2><div class="muted small"><code>${esc(BATCH.name)}</code>: your Changes a Maintainer has not yet merged into the Default Branch.</div>`;
+  h += BATCH.conflict ? `<div class="note conflict small">${esc(BATCH.conflict)} This is how the Batch differs from the point it last took in the Default Branch, so it holds only your own Changes.</div>`
+    : `<p class="muted small">This is how merging it would change the Default Branch.</p>`;
+  const section = (title, xs, row) => xs.length ? `<h4>${title} (${xs.length})</h4>` + xs.map(row).join('') : '';
+  h += section('Terms defined', defined, t => `<div class="note">${termRef(t.after)} <span class="muted small">${esc(t.context)}</span><div>${esc(textOf(t.after.definition))}</div>${avoidLine(t.after)}</div>`);
+  h += section('Terms revised', revised, t => `<div class="note">${termRef(t.after)} <span class="muted small">${esc(t.context)}</span>`
+    + (t.before.name !== t.after.name ? `<div class="small"><span class="was">renamed from</span>${esc(t.before.name)}</div>` : '')
+    + `<div><span class="was">before</span>${spansHtml(t.spans || [], 'added')}</div><div><span class="was">after</span>${spansHtml(t.spans || [], 'removed')}</div>`
+    + was('avoid', t.before.avoid, t.after.avoid) + was('cluster', t.before.cluster, t.after.cluster) + '</div>');
+  h += section('Terms removed', removed, t => `<div class="note">${termRef(t.before)} <span class="muted small">${esc(t.context)}</span><div class="muted">${esc(textOf(t.before.definition))}</div></div>`);
+  h += section('ADRs recorded', recorded, a => `<div class="note">${adrRef(a)} <span class="muted small">${esc(a.path)}</span></div>`);
+  h += section('Statements changed', statements, s => { const at = s.after || s.before;
+    return `<div class="note"><span class="muted small">${esc(at.path)}, ${esc(at.label)}</span>`
+      + (s.before ? `<div><span class="was">before</span>${esc(textOf(s.before.html))}</div>` : '')
+      + (s.after ? `<div><span class="was">after</span>${esc(textOf(s.after.html))}</div>` : '') + '</div>'; });
+  if (!defined.length && !revised.length && !removed.length && !recorded.length && !statements.length && !findings.length) return h + '<p class="muted">It changes nothing in the Domain Model.</p></div>';
+  h += findings.length ? section('Findings the Batch introduces', findings, f => `<div class="note lint">${f.term && T[f.term] ? link(f.term) : `<b>${esc(f.name)}</b>`} <span class="muted small">${esc(f.path)}:${f.line} · ${esc(f.rule)} · ${esc(f.note)}</span></div>`)
+    : '<h4>Findings</h4><div class="muted">The Batch introduces no Findings.</div>';
+  return h + '</div>';
+}
 // ------------------------------------------------------------------ router
 const app = document.getElementById('app'), nav = app.querySelector('.nav'), body = app.querySelector('.body'), trailEl = app.querySelector('.trail'), wrap = app.querySelector('.mainwrap');
 navTree(nav); searchBox(app.querySelector('.search')); splitter(app, app.querySelector('.handle'));
 if (DATA.person) app.querySelector('.top').insertAdjacentHTML('beforeend', personHtml(DATA.person));
-// personHtml is the Person the page is served to and, for a Writer with a Batch, the toggle between their own View
-// and the Default Branch alone. The choice lives in the URL as ?on=default; switching keeps the route.
+// personHtml is the Person the page is served to and, for a Writer with a Batch, the Batch badge, which opens the
+// Batch's diff and wears a yellow dot while the Batch conflicts, and the toggle between their own View and the
+// Default Branch alone. The choice lives in the URL as ?on=default; switching keeps the route.
 function personHtml(p) {
   let h = `<div class="person"><span class="who">${esc(p.name)} · ${esc(p.role)}</span>`;
   if (p.batch) {
     const on = p.batch.onDefault;
+    h += `<a class="badge" href="#batch" title="Your Batch ${esc(p.batch.name)}: how it differs from the Default Branch">Batch` +
+      (p.batch.conflict ? `<span class="dot" title="${esc(p.batch.conflict)}"></span>` : '') + '</a>';
     h += `<span class="reading" title="Read with your Batch ${esc(p.batch.name)}, or the Default Branch alone">` +
       `<a href="${esc(location.pathname)}"${on ? '' : ' class="sel"'}>with my Batch</a>` +
       `<a href="${esc(location.pathname)}?on=default"${on ? ' class="sel"' : ''}>Default Branch</a></span>`;
@@ -435,6 +482,7 @@ app.querySelector('.person .reading')?.addEventListener('click', e => {
 });
 const trail = [];
 const PAGES = { check: () => checkPage(), health: () => healthPage(), map: () => mapPage() };
+if (BATCH) PAGES.batch = () => batchPage();
 function onNav() {
   const raw = decodeURIComponent(location.hash.slice(1));
   navSelect(nav, raw);

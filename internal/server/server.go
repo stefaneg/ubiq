@@ -116,8 +116,15 @@ func (o Options) servePage(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(personKey{}).(person.Person)
 	k, _ := o.viewKey(p)
 	var shown *page.Batch
-	if b, state, known := o.stateOf(p); known && state.Standing != batch.NoBatch {
-		shown = &page.Batch{Name: string(b), OnDefault: r.URL.Query().Get("on") == "default"}
+	b, err := o.diffOf(p)
+	if err != nil {
+		fmt.Fprintf(o.Log, "read the diff of the Batch of %s: %s\n", label(p), err)
+	}
+	if b != nil {
+		shown = &page.Batch{Name: string(b.Key), OnDefault: r.URL.Query().Get("on") == "default", Diff: b.Diff}
+		if b.State.Standing == batch.ConflictingBatch {
+			shown.Conflict = conflictHover(b.State.Files)
+		}
 		if shown.OnDefault {
 			k = batch.DefaultBranch
 		}

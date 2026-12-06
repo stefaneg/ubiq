@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/stefaneg/ubiq/internal/diff"
 	"github.com/stefaneg/ubiq/internal/glossary"
 	"github.com/stefaneg/ubiq/internal/health"
 	"github.com/stefaneg/ubiq/internal/person"
@@ -21,11 +22,14 @@ type shown struct {
 	Batch *Batch      `json:"batch,omitempty"`
 }
 
-// Batch is what the page shows of the Batch of the Writer it is served to, who has one: its name, and whether the
-// page reads the Default Branch alone rather than the Writer's own View, which the page's toggle switches.
+// Batch is what the page shows of the Batch of the Writer it is served to, who has one: its name, whether the page
+// reads the Default Branch alone rather than the Writer's own View, which the page's toggle switches, the hover text
+// of the badge's yellow dot while the Batch conflicts, and the Batch's diff, which the badge opens.
 type Batch struct {
-	Name      string `json:"name"`
-	OnDefault bool   `json:"onDefault"`
+	Name      string    `json:"name"`
+	OnDefault bool      `json:"onDefault"`
+	Conflict  string    `json:"conflict,omitempty"` // empty unless the Batch conflicts with the Default Branch
+	Diff      diff.Diff `json:"diff"`
 }
 
 // Render embeds the model and its health findings as JSON in the page template.

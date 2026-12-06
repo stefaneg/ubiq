@@ -15,6 +15,13 @@ import (
 // conflictNotice ends every tool result while the caller's Batch conflicts with the Default Branch.
 const conflictNotice = "Your Batch conflicts with the Default Branch; you read it without the latest Default Branch."
 
+// conflictHover is the hover text of the yellow dot on the page's Batch badge while the Batch conflicts with the
+// Default Branch in files.
+func conflictHover(files []string) string {
+	return "Your Batch conflicts with the Default Branch in " + prose.List(files) + "; you're reading it without " +
+		"the latest Default Branch. A Maintainer resolves the conflict when merging."
+}
+
 // reportingBatch is the middleware that tells p of their Batch's state in every tool result: whoami gains a line
 // with the Batch's state, and every result ends with conflictNotice while the Batch conflicts. A Reader, and a Writer
 // with no Batch, are told nothing. The state is read after the tool ran, so a Change's result tells the state it

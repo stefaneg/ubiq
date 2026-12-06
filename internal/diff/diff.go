@@ -25,11 +25,13 @@ type Diff struct {
 	Findings   []health.Finding `json:"findings"` // the Findings after has that before does not
 }
 
-// Term is one Term as before and after have it: Before is nil for a Term defined, After nil for one removed.
+// Term is one Term as before and after have it: Before is nil for a Term defined, After nil for one removed. Spans
+// are how a revised Term's definition reads before and after, word by word.
 type Term struct {
 	Context string         `json:"context"` // the Context's name
 	Before  *glossary.Term `json:"before,omitempty"`
 	After   *glossary.Term `json:"after,omitempty"`
+	Spans   []Span         `json:"spans,omitempty"`
 }
 
 // Name is the Term's name, as after has it when it has it.
@@ -56,7 +58,8 @@ func Between(before, after *glossary.Model) Diff {
 		case !ok:
 			d.Defined = append(d.Defined, Term{Context: after.ContextName(a.Context), After: a})
 		case revised(b, a):
-			d.Revised = append(d.Revised, Term{Context: after.ContextName(a.Context), Before: b, After: a})
+			d.Revised = append(d.Revised, Term{Context: after.ContextName(a.Context), Before: b, After: a,
+				Spans: Spans(glossary.PlainText(b.Definition), glossary.PlainText(a.Definition))})
 		}
 	}
 	for id, b := range before.Terms {

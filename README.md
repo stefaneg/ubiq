@@ -162,7 +162,8 @@ default branch with their own Batch on top once origin has it, and anyone else t
 instructions name the branch the caller reads. `whoami` tells a Writer whether their Batch is open or conflicts with
 the Default Branch, the read tool `batch` gives how their Batch differs from the Default Branch, and while it
 conflicts every tool's result ends with a notice saying so. On the page, a Writer with a
-Batch can switch to reading the Default Branch alone, as a Reader does, with `?on=default` in the URL; MCP always
+Batch sees a **Batch** badge that opens its diff, with a yellow dot while it conflicts, and can switch to reading the
+Default Branch alone, as a Reader does, with `?on=default` in the URL; MCP always
 reads the Writer's own View. It logs one line per request and per Change to stderr. The design is [docs/server.md](docs/server.md).
 
 | Flag | Default | Meaning |

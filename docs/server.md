@@ -108,8 +108,13 @@ before it takes its View's lock.
 separate routes. A Writer with a Batch also gets a toggle there between "with my Batch", their own View and the
 default, and "Default Branch", which reads the default branch alone, exactly what a Reader sees. The choice lives in
 the URL as `?on=default`, so it can be bookmarked, and nothing is stored on the Server. The switch is the page's only:
-every MCP tool reads the Writer's own View whatever the page chose. A Reader, and a Writer with no Batch (see Batch
-state), get no toggle, and `?on=default` changes nothing for them.
+every MCP tool reads the Writer's own View whatever the page chose. Beside their name sits a **Batch** badge that
+opens the Batch's diff at the `#batch` route, the same diff the `batch` tool returns, with each revised Term's
+definition before and after and the text that changed marked, and each Term and ADR the page shows linked to its place.
+While the Batch conflicts, a yellow dot on the badge names the conflicting files when hovered. The badge and the diff
+stay while the Writer reads the Default Branch. The Server reads the Batch's state and diff once per page load. A
+Reader, and a Writer with no Batch (see Batch state), get no toggle, no badge and no `#batch` route, and
+`?on=default` changes nothing for them.
 
 **The read tools** are one set, identical in stdio `ubiq mcp` and on the Server, with the same input and output:
 
