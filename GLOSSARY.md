@@ -154,7 +154,7 @@ One accepted write to the **Domain Model** that an **Agent** makes for a **Perso
 _Avoid_: edit, write, revision, update
 
 **Batch**:
-The sequence of **Changes** gathered on one numbered branch, awaiting a **Maintainer**'s merge into the default
+One **Person**'s **Changes** on that **Person**'s own branch, awaiting a **Maintainer**'s merge into the default
 branch.
 _Avoid_: round, change set, pending changes
 
@@ -169,5 +169,5 @@ _Avoid_: admin, owner, reviewer
   mention it.
 - The **Statements** under one heading that mention a name and name both **Contexts** that define it, typically
   **Context Relationships**, keep it from being an **Unmapped Name**.
-- A **Server** reads and changes the open **Batch**, so a **Lookup** through it sees every **Change** before a
-  **Maintainer** has merged it.
+- A **Server** shows a **Writer** the default branch with their own **Batch** on top, so their **Lookup** sees their
+  own **Changes** before a **Maintainer** has merged them; a **Reader** sees the default branch alone.

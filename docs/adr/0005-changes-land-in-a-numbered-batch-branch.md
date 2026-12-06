@@ -1,3 +1,7 @@
+---
+status: superseded by [ADR-0010](0010-each-persons-changes-land-on-their-own-batch.md), which gives each Person their own Batch
+---
+
 # Changes land in a numbered Batch branch
 
 A Change made through the served ubiq becomes a commit on one shared branch named `ubiq/<n>`, the open Batch, never
