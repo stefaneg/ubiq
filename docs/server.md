@@ -243,7 +243,7 @@ are those of the stack in [dev](../dev).
 | `certificate_file`, `certificate_key_file`, or `autocert` | TLS is the proxy's. | A throwaway wildcard certificate; production uses `autocert`. |
 | `shared_secret`, `cookie_secret` | Pomerium's own; generated at first boot in production. | Fixed in the dev file, never reused. |
 | `databroker_storage_type`, `databroker_storage_connection_string` | Sessions and registered clients; a file on the instance, lost when it is replaced. | `file`, under the container's data directory. |
-| `idp_provider: oidc`, `idp_provider_url`, `idp_client_id`, `idp_client_secret` | The Identity Provider by discovery. | Keycloak realm `ubiq`; Google in the test Deployment. |
+| `idp_provider: oidc`, `idp_provider_url`, `idp_client_id`, `idp_client_secret` | The Identity Provider by discovery. | Keycloak realm `ubiq`; the test Deployment uses `idp_provider: github` instead. |
 | Route `ubiq.<domain>` → the Server, `pass_identity_headers: true` | The page; the assertion must reach the Server. | `http://ubiq:8766`, the Server's container |
 | Route `mcp.<domain>` → the Server, `pass_identity_headers: true`, `mcp: server` | The MCP endpoint; `mcp: server` makes the route an OAuth 2.1 protected resource with Pomerium as its authorization server. Bearer tokens only; a browser cookie does not open it. | the same upstream |
 | Policy on both routes: `authenticated_user: true` | A Reader is anyone the Identity Provider admits; the Writer Rule does the rest. | The same. |
@@ -294,13 +294,14 @@ origin on first start and the Batch lives on origin, so nothing is lost but Pome
 again. Secrets ride in user-data, readable by anyone with EC2 describe rights on the account; that is accepted for
 this scope, and SSM Parameter Store is the hardening step.
 
-**The test Deployment** uses Google as the Identity Provider through the generic `oidc` provider with issuer
-`https://accounts.google.com`. Google sends no `groups`, so the Writer Rule there is `-writer-claim email -writers
-<address>`: the worked example that the rule is not tied to groups. Production uses the organisation's provider.
+**The test Deployment** uses GitHub as the Identity Provider, through Pomerium's `github` provider and an OAuth App.
+GitHub sends no `groups`, so the Writer Rule there is `-writer-claim email -writers <address>`, the claim being the
+account's primary verified email: the worked example that the rule is not tied to groups. Production uses the
+organisation's provider.
 
 **By hand, in this order:**
 
-1. Create the Identity Provider's OAuth client (for Google, in the Cloud console) with the authenticate service's
+1. Create the Identity Provider's OAuth client (for GitHub, an OAuth App) with the authenticate service's
    callback URL.
 2. Create the push credential: a GitHub machine account as collaborator with write on the one repository and a
    fine-grained token with contents read and write, or a GitLab project access token with `write_repository`; the
