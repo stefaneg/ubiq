@@ -81,8 +81,9 @@ func runServe(args []string, status io.Writer) error {
 	return http.Serve(l, h)
 }
 
-// refreshEvery is how often the Server refreshes every view with no Change, so that developers' commits on the
-// default branch reach the page and Lookups without anyone's action.
+// refreshEvery is how often the Server refreshes the view on the default branch with no Change, so that developers'
+// commits there reach the page and Lookups of everyone without a Batch without anyone's action. Refreshing every view
+// regularly is left to #39 and #40.
 const refreshEvery = 30 * time.Second
 
 // resolver is the Person resolver the flags ask for: the assertion verifier for the keys at keys, trusting the CA

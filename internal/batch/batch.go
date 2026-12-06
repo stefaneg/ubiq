@@ -183,19 +183,15 @@ func (r *Repository) addWorktree(dir string) error {
 	return err
 }
 
-// Refresh prepares every view with no Change, so that reads see what has reached origin since, the default branch's
-// commits included. A view that cannot be prepared is logged, once until the reason changes, and serves as it
-// stands.
+// Refresh fetches origin and brings the view on the default branch up to date with no Change, so that its reads see
+// what has reached the default branch since, and every read sees which Batches origin has. A Person's Batch is brought
+// up to date on first use and before each Change. A view that cannot be brought up to date is logged, once until the
+// reason changes, and serves as it stands.
 func (r *Repository) Refresh() {
 	r.mu.Lock()
-	views := make([]*View, 0, len(r.views))
-	for _, v := range r.views {
-		views = append(views, v)
-	}
+	v := r.views[DefaultBranch]
 	r.mu.Unlock()
-	for _, v := range views {
-		v.Refresh()
-	}
+	v.Refresh()
 }
 
 // fetch fetches origin into the clone, holding its shared refs.

@@ -430,11 +430,11 @@ func serveRepository(t *testing.T, origin string, r person.Resolver) (string, *b
 	return serveWith(t, Options{Root: root, People: r, Writers: writers, Batches: repo}, log), repo, log
 }
 
-func TestDevelopersCommitsOnTheDefaultBranchShowAfterARefreshWithNoChange(t *testing.T) {
+func TestARefreshShowsDevelopersCommitsOnTheDefaultBranchAndAWritersNextChangeShowsThemOnTheirBatch(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
-	url, repo, _ := serveRepository(t, origin, ada)
-	cs := connect(t, url)
-	define(t, cs, "Digest", "A content hash.")
+	url, repo, _ := serveRepository(t, origin, everyone)
+	asAda, asBob := connectVia(t, url, onBehalfOf("ada")), connectVia(t, url, onBehalfOf("bob"))
+	define(t, asAda, "Digest", "A content hash.")
 	dir := maintainer(t, origin)
 	stacks, err := os.ReadFile(filepath.Join(dir, "internal/stacks/GLOSSARY.md"))
 	require.NoError(t, err)
@@ -442,23 +442,28 @@ func TestDevelopersCommitsOnTheDefaultBranchShowAfterARefreshWithNoChange(t *tes
 
 	repo.Refresh()
 
-	text, isErr := call(t, cs, "lookup", map[string]any{"words": []string{"Mirror", "Digest"}})
-	assert.False(t, isErr)
+	assert.Contains(t, lookedUp(t, asBob, "Mirror"), "A copy.")
+	assert.Contains(t, pageAs(t, url, "bob"), "A copy.")
+	assert.NotContains(t, lookedUp(t, asAda, "Mirror"), "A copy.", "a Refresh leaves Ada's Batch to her next Change")
+	define(t, asAda, "Registry", "A server.")
+	text := lookedUp(t, asAda, "Mirror")
 	assert.Contains(t, text, "A copy.")
-	assert.Contains(t, text, "A content hash.", "the Batch still shows")
-	_, page := get(t, url)
-	assert.Contains(t, page, "A copy.")
+	assert.Contains(t, pageAs(t, url, "ada"), "A copy.")
+	assert.Contains(t, lookedUp(t, asAda, "Digest"), "A content hash.", "the Batch still shows")
 }
 
-func TestARefreshLogsAConflictOnceUntilItChanges(t *testing.T) {
+func TestAConflictIsLoggedOnceUntilItChanges(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	first, _, _ := serveOrigin(t, origin, ada)
 	conflict(t, connect(t, first), origin)
 
 	url, repo, log := serveRepository(t, origin, ada)
-	get(t, url)
-	repo.Refresh()
-	repo.Refresh()
+	cs := connect(t, url)
+	for range 2 {
+		repo.Refresh()
+		text, _ := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
+		assert.Equal(t, refusal, text)
+	}
 	assert.Equal(t, 1, strings.Count(log.String(), refusal))
 }
 
