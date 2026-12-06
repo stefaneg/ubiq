@@ -26,6 +26,9 @@ var (
 	bob = resolver{p: person.Person{Name: "Bob Reader", Email: "bob@example.com", Role: person.Reader}}
 )
 
+// adas is Ada's Batch, named from her email.
+const adas = "ubiq/ada-example-com"
+
 // serveOrigin stands the Server up over a clone of origin it makes in a temp dir, learning every Person from r, and
 // returns its URL, the clone and what it logs.
 func serveOrigin(t *testing.T, origin string, r person.Resolver) (string, string, *logBuffer) {
@@ -57,7 +60,7 @@ func TestTheFourWriteToolsAreListedForAReaderAsWritesBesideTheReadTools(t *testi
 	}, readOnly)
 }
 
-func TestADefineByAWriterLandsOneCommitOnTheFirstBatch(t *testing.T) {
+func TestADefineByAWriterLandsOneCommitOnTheirOwnBatch(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	main := onOrigin(t, origin, "%H", "main")
 	url, _, _ := serveOrigin(t, origin, ada)
@@ -67,12 +70,12 @@ func TestADefineByAWriterLandsOneCommitOnTheFirstBatch(t *testing.T) {
 	})
 	require.False(t, isErr, text)
 
-	commit := onOrigin(t, origin, "%H", "ubiq/1")
-	assert.Equal(t, main, onOrigin(t, origin, "%P", "ubiq/1"), "one commit on the default branch")
+	commit := onOrigin(t, origin, "%H", adas)
+	assert.Equal(t, main, onOrigin(t, origin, "%P", adas), "one commit on the default branch")
 	assert.Equal(t, "Ada Lovelace|ada@example.com|ubiq-bot|bot@example.com|Define Term Digest|",
-		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", "ubiq/1"))
+		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", adas))
 	assert.Contains(t, text, commit)
-	assert.Contains(t, text, "ubiq/1")
+	assert.Contains(t, text, adas)
 }
 
 func TestTheNextLookupFindsTheDefinedTermWithItsCluster(t *testing.T) {
@@ -107,9 +110,9 @@ func TestASecondDefineLandsOnTheSameBatch(t *testing.T) {
 	url, _, _ := serveOrigin(t, origin, ada)
 	cs := connect(t, url)
 	define(t, cs, "Digest", "A content hash.")
-	assert.Contains(t, define(t, cs, "Registry", "A server that holds Repositories."), "on the Batch ubiq/1.")
+	assert.Contains(t, define(t, cs, "Registry", "A server that holds Repositories."), "on the Batch "+adas+".")
 	assert.Equal(t, "Define Term Registry\nDefine Term Digest\nSeed",
-		glossarytest.Git(t, "", "--git-dir", origin, "log", "--format=%s", "ubiq/1"))
+		glossarytest.Git(t, "", "--git-dir", origin, "log", "--format=%s", adas))
 }
 
 func TestAReadersDefineIsRefusedNamingTheWriterRule(t *testing.T) {
@@ -159,7 +162,7 @@ func TestAPushRejectedBecauseOriginMovedIsRetriedAfterAFetch(t *testing.T) {
 	// A Maintainer's commit reaches the Batch on origin while the Server pushes its next Change: the Server's
 	// pre-push hook pushes it first, once.
 	other := filepath.Join(t.TempDir(), "other")
-	glossarytest.Git(t, "", "clone", "--quiet", "--branch", "ubiq/1", origin, other)
+	glossarytest.Git(t, "", "clone", "--quiet", "--branch", adas, origin, other)
 	glossarytest.WriteTree(t, other, map[string]string{"NOTES.md": "notes\n"})
 	glossarytest.Git(t, other, "add", "NOTES.md")
 	glossarytest.Git(t, other, "-c", "user.name=Maintainer", "-c", "user.email=m@example.com", "commit", "--quiet", "-m", "Notes")
@@ -168,12 +171,12 @@ func TestAPushRejectedBecauseOriginMovedIsRetriedAfterAFetch(t *testing.T) {
 		"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n" +
 		"[ -e '" + marker + "' ] && exit 0\n" +
 		"touch '" + marker + "'\n" +
-		"git -C '" + other + "' push --quiet origin ubiq/1\n"})
+		"git -C '" + other + "' push --quiet origin ubiq/ada-example-com\n"})
 	require.NoError(t, os.Chmod(filepath.Join(root, ".git/hooks/pre-push"), 0o755))
 
 	define(t, cs, "Registry", "A server that holds Repositories.")
 	assert.Equal(t, "Define Term Registry\nNotes\nDefine Term Digest\nSeed",
-		glossarytest.Git(t, "", "--git-dir", origin, "log", "--format=%s", "ubiq/1"))
+		glossarytest.Git(t, "", "--git-dir", origin, "log", "--format=%s", adas))
 }
 
 func TestAPushRejectedTwiceIsRefusedAndReadsNeverShowTheChange(t *testing.T) {
@@ -185,7 +188,7 @@ func TestAPushRejectedTwiceIsRefusedAndReadsNeverShowTheChange(t *testing.T) {
 
 	text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Digest", "definition": "A content hash."})
 	assert.True(t, isErr)
-	assert.Equal(t, "Origin refused the push to the Batch ubiq/1 twice, so the Change did not land.", text)
+	assert.Equal(t, "Origin refused the push to the Batch ubiq/ada-example-com twice, so the Change did not land.", text)
 	assert.Contains(t, log.String(), "origin is read-only", "the reason is logged for a Maintainer")
 	text, isErr = call(t, cs, "lookup", map[string]any{"words": []string{"Digest"}})
 	assert.False(t, isErr)
@@ -226,7 +229,7 @@ func TestReadsWaitForAChangeInProgressAndThenSeeIt(t *testing.T) {
 		"a read waits while the Change is in progress")
 
 	glossarytest.WriteTree(t, dir, map[string]string{"release": ""})
-	assert.Contains(t, <-defined, "on the Batch ubiq/1.")
+	assert.Contains(t, <-defined, "on the Batch "+adas+".")
 	assert.Contains(t, <-looked, "A content hash.")
 	assert.Contains(t, <-paged, "A content hash.")
 }
@@ -247,7 +250,7 @@ func TestTwoConcurrentDefinesBothLand(t *testing.T) {
 	}
 	wg.Wait()
 	assert.ElementsMatch(t, []string{"Define Term Digest", "Define Term Registry", "Seed"},
-		strings.Split(glossarytest.Git(t, "", "--git-dir", origin, "log", "--format=%s", "ubiq/1"), "\n"))
+		strings.Split(glossarytest.Git(t, "", "--git-dir", origin, "log", "--format=%s", adas), "\n"))
 }
 
 func TestADefineThatIntroducesFindingsLandsAndReturnsExactlyThose(t *testing.T) {
@@ -260,7 +263,7 @@ func TestADefineThatIntroducesFindingsLandsAndReturnsExactlyThose(t *testing.T) 
 		"GLOSSARY.md:33: orphan: Stack: refers to 1, referenced by none\n"+
 		"GLOSSARY.md:33: unmapped: Stack: also in Stacks\n"+
 		"internal/stacks/GLOSSARY.md:9: unmapped: Stack: also in Common\n"), text)
-	assert.Equal(t, "Define Term Stack", onOrigin(t, origin, "%s", "ubiq/1"))
+	assert.Equal(t, "Define Term Stack", onOrigin(t, origin, "%s", adas))
 }
 
 func TestADefineWithoutFindingsSaysSo(t *testing.T) {
@@ -278,7 +281,7 @@ func TestEachChangeLogsOneLineNamingThePersonToolTermAndCommit(t *testing.T) {
 	define(t, cs, "Digest", "A content hash.")
 	assert.Eventually(t, func() bool { return strings.Count(log.String(), "\n") == 2 }, time.Second, time.Millisecond)
 	assert.Equal(t, "Change define_term Digest by Ada Lovelace <ada@example.com> Writer: "+
-		onOrigin(t, origin, "%H", "ubiq/1")+" on ubiq/1\n"+
+		onOrigin(t, origin, "%H", adas)+" on "+adas+"\n"+
 		"POST /mcp 200 Ada Lovelace <ada@example.com> Writer\n", log.String())
 }
 
@@ -290,7 +293,6 @@ func TestTheFirstStartClonesOriginAndLaterStartsReuseTheClone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "cloning "+origin+" into "+root+"\n", log.String())
 	assert.FileExists(t, filepath.Join(root, "GLOSSARY.md"))
-	assert.Equal(t, "ubiq/1", glossarytest.Git(t, root, "branch", "--show-current"), "reads see the open Batch")
 
 	glossarytest.WriteTree(t, root, map[string]string{".git/kept": "the clone's own"})
 	log.Reset()

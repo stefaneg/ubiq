@@ -1,7 +1,7 @@
-// Package batch is the Batch repository: the clone of origin the Server owns, and the views it serves by key, among
-// them the one on the open Batch every Change lands in. It shells out to the host's git, treats the clone as a cache
-// of origin, and gives each view its own git worktree and lock, which serialises Changes and that reads share; see
-// docs/server.md and docs/adr/0005-changes-land-in-a-numbered-batch-branch.md.
+// Package batch is the Batch repository: the clone of origin the Server owns, and the views it serves by key, one on
+// the default branch and one on each Person's Batch, where that Person's Changes land. It shells out to the host's
+// git, treats the clone as a cache of origin, and gives each view its own git worktree and lock, which serialises
+// Changes and that reads share; see docs/server.md and docs/adr/0010-each-persons-changes-land-on-their-own-batch.md.
 package batch
 
 import (
@@ -13,15 +13,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/stefaneg/ubiq/internal/prose"
 )
 
-// prefix names every Batch: ubiq/<n>.
+// prefix names every Batch: ubiq/<email-slug>.
 const prefix = "ubiq/"
 
 // Identity is a git identity: a Person's, as a Change's author, or the Server's, as its committer.
@@ -42,11 +41,36 @@ type Repository struct {
 	views    map[Key]*View
 }
 
-// Key names a view: OpenBatch, or a branch the view keeps checked out with the default branch merged in.
+// Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the default branch
+// merged in.
 type Key string
 
-// OpenBatch is the key of the view on the open Batch, the clone's own working tree.
-const OpenBatch Key = ""
+// DefaultBranch is the key of the view on the default branch alone, the clone's own working tree. No Change lands
+// there.
+const DefaultBranch Key = ""
+
+// For is the key of the Batch of the Person whose email is email, ubiq/<email-slug>: the email lowercased, with every
+// run of characters that are neither letters nor digits made one hyphen and none at either end. It is false when email
+// has no letters or digits, and the Person then has no Batch.
+func For(email string) (Key, bool) {
+	var b strings.Builder
+	hyphen := false
+	for _, r := range strings.ToLower(email) {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			hyphen = true
+			continue
+		}
+		if hyphen && b.Len() > 0 {
+			b.WriteByte('-')
+		}
+		hyphen = false
+		b.WriteRune(r)
+	}
+	if b.Len() == 0 {
+		return DefaultBranch, false
+	}
+	return Key(prefix + b.String()), true
+}
 
 // View is one git worktree of the clone, kept on what its key names, with its own lock: a Change or Refresh holds
 // its view alone, and reads of other views go on.
@@ -72,7 +96,7 @@ type Landed struct {
 }
 
 // Open clones origin into root when root holds no repository and reuses the clone otherwise, refusing a clone of
-// another origin, then prepares the view on the open Batch so that reads see it. A view that cannot be prepared is
+// another origin, then prepares the view on the default branch so that reads see it. A view that cannot be prepared is
 // logged to log and is not fatal: the clone serves as it stands. committer commits every Change.
 func Open(root, origin string, committer Identity, log io.Writer) (*Repository, error) {
 	if !strings.Contains(origin, "://") {
@@ -83,7 +107,7 @@ func Open(root, origin string, committer Identity, log io.Writer) (*Repository, 
 		origin = abs
 	}
 	r := &Repository{root: root, committer: committer, log: log}
-	r.views = map[Key]*View{OpenBatch: {repo: r, key: OpenBatch, root: root}}
+	r.views = map[Key]*View{DefaultBranch: {repo: r, key: DefaultBranch, root: root}}
 	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
 		url, err := run(root, nil, "config", "--get", "remote.origin.url")
 		if err != nil || url != origin {
@@ -101,7 +125,7 @@ func Open(root, origin string, committer Identity, log io.Writer) (*Repository, 
 }
 
 // View is the view for key, created and prepared on first use as a git worktree of the clone under its .git
-// directory, or reused from an earlier start. The view on OpenBatch is the clone's own working tree.
+// directory, or reused from an earlier start. The view on DefaultBranch is the clone's own working tree.
 func (r *Repository) View(key Key) (*View, error) {
 	r.mu.Lock()
 	if v, ok := r.views[key]; ok {
@@ -185,8 +209,8 @@ func (v *View) note(err error) {
 		reason = err.Error()
 	}
 	if reason != "" && reason != v.failing {
-		what := "the open Batch"
-		if v.key != OpenBatch {
+		what := "the default branch"
+		if v.key != DefaultBranch {
 			what = "the Batch " + string(v.key)
 		}
 		fmt.Fprintf(v.repo.log, "prepare %s: %s\n", what, reason)
@@ -199,8 +223,11 @@ func (v *View) note(err error) {
 // Server, then pushes. When origin refuses the push because the Batch moved, it fetches and runs apply once more on
 // the Batch as it now is; when origin refuses that push too, the Change is refused and git's reason logged. When
 // apply fails or the push is refused, nothing lands and the view is left as the Batch on origin, so reads never show
-// a Change origin does not have.
+// a Change origin does not have. The view on DefaultBranch refuses every Change.
 func (v *View) Change(author Identity, apply func() (Commit, error)) (Landed, error) {
+	if v.key == DefaultBranch {
+		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the default branch.")
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	landed, err := v.land(author, apply)
@@ -247,9 +274,9 @@ func (v *View) land(author Identity, apply func() (Commit, error)) (Landed, erro
 	return Landed{Batch: batch, Commit: commit}, nil
 }
 
-// prepare fetches origin and checks out what the view's key names, and returns the Batch's name: for a branch, that
-// branch with the default branch merged in, created from the default branch when origin has none; for OpenBatch, the
-// open Batch.
+// prepare fetches origin and checks out what the view's key names, and returns the branch's name: for DefaultBranch,
+// the default branch as origin has it; for a Person's Batch, that Batch with the default branch merged in, created
+// from the default branch when origin has none.
 func (v *View) prepare() (string, error) {
 	if err := v.repo.fetch(v.root); err != nil {
 		return "", err
@@ -258,49 +285,10 @@ func (v *View) prepare() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if v.key != OpenBatch {
-		return v.follow(string(v.key), main)
+	if v.key == DefaultBranch {
+		return v.checkout(main, "origin/"+main)
 	}
-	return v.prepareOpen(main)
-}
-
-// prepareOpen checks out the open Batch, ubiq/<n> with the highest n on origin, or ubiq/1 from the default branch
-// main when origin has none, with main merged in. A Batch that holds no Change and that main has moved past, as one
-// a Maintainer opened by hand, is reset to main and reused instead; one with commits of its own but no Change keeps
-// them and has main merged in. A Batch that holds a Change and then differs from main in nothing a Maintainer has
-// merged, so ubiq/<n+1> opens from main. It returns the Batch's name.
-func (v *View) prepareOpen(main string) (string, error) {
-	refs, err := v.git(nil, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin/"+prefix)
-	if err != nil {
-		return "", err
-	}
-	var numbers []int
-	for _, ref := range strings.Fields(refs) {
-		if i, err := strconv.Atoi(strings.TrimPrefix(ref, prefix)); err == nil && i > 0 {
-			numbers = append(numbers, i)
-		}
-	}
-	if len(numbers) == 0 {
-		return v.checkout(prefix+"1", "origin/"+main)
-	}
-	n := slices.Max(numbers)
-	open := prefix + strconv.Itoa(n)
-	held, err := v.holdsChange(n, numbers)
-	if err != nil {
-		return "", err
-	}
-	if !held && v.ancestor("origin/"+open, "origin/"+main) {
-		return v.checkout(open, "origin/"+main)
-	}
-	batch, err := v.follow(open, main)
-	if err != nil || !held {
-		return batch, err
-	}
-	same, err := v.sameTree("HEAD", "origin/"+main)
-	if err != nil || !same {
-		return batch, err
-	}
-	return v.checkout(prefix+strconv.Itoa(n+1), "origin/"+main)
+	return v.follow(string(v.key), main)
 }
 
 // follow checks out batch as origin has it, or from the default branch main when origin has none, and merges main
@@ -323,36 +311,6 @@ func (v *View) follow(batch, main string) (string, error) {
 			"a Maintainer merges %s into %s and pushes.", batch, main, prose.List(strings.Fields(files)), main, batch)
 	}
 	return batch, nil
-}
-
-// ancestor tells whether commit a is b or one of b's ancestors.
-func (v *View) ancestor(a, b string) bool {
-	_, err := v.git(nil, "merge-base", "--is-ancestor", a, b)
-	return err == nil
-}
-
-// sameTree tells whether two commits hold the same files.
-func (v *View) sameTree(a, b string) (bool, error) {
-	trees, err := v.git(nil, "rev-parse", a+"^{tree}", b+"^{tree}")
-	if err != nil {
-		return false, err
-	}
-	ids := strings.Fields(trees)
-	return len(ids) == 2 && ids[0] == ids[1], nil
-}
-
-// holdsChange tells whether the Batch ubiq/<n> on origin has a commit the Server committed that is its own: one no
-// earlier Batch among numbers reaches, as a Batch opened by hand from the default branch after a merge would.
-func (v *View) holdsChange(n int, numbers []int) (bool, error) {
-	args := []string{"rev-list", "-n1", "--fixed-strings", "--committer=<" + v.repo.committer.Email + ">",
-		"origin/" + prefix + strconv.Itoa(n), "--not"}
-	for _, i := range numbers {
-		if i < n {
-			args = append(args, "origin/"+prefix+strconv.Itoa(i))
-		}
-	}
-	out, err := v.git(nil, args...)
-	return out != "", err
 }
 
 // defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it.

@@ -44,16 +44,17 @@ func TestAReadOfOneViewDoesNotWaitOnAChangeInAnother(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	repo, err := batch.Open(filepath.Join(t.TempDir(), "clone"), origin, bot, io.Discard)
 	require.NoError(t, err)
-	open, err := repo.View(batch.OpenBatch)
+	adas, _ := batch.For(ada.Email)
+	changing, err := repo.View(adas)
 	require.NoError(t, err)
-	other, err := repo.View("ubiq/other")
+	other, err := repo.View(batch.DefaultBranch)
 	require.NoError(t, err)
 
 	applying, finish := make(chan struct{}), make(chan struct{})
 	changed := make(chan struct{})
 	go func() {
 		defer close(changed)
-		_, _ = open.Change(ada, func() (batch.Commit, error) {
+		_, _ = changing.Change(ada, func() (batch.Commit, error) {
 			close(applying)
 			<-finish
 			return batch.Commit{}, errors.New("abandoned")
@@ -63,8 +64,8 @@ func TestAReadOfOneViewDoesNotWaitOnAChangeInAnother(t *testing.T) {
 
 	assert.True(t, acquired(other, 5*time.Second), "a read of the other view goes on")
 	assert.FileExists(t, filepath.Join(other.Root(), "GLOSSARY.md"))
-	assert.False(t, acquired(open, 100*time.Millisecond), "a read of the changing view waits")
+	assert.False(t, acquired(changing, 100*time.Millisecond), "a read of the changing view waits")
 	close(finish)
 	<-changed
-	assert.True(t, acquired(open, 5*time.Second))
+	assert.True(t, acquired(changing, 5*time.Second))
 }

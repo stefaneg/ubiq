@@ -81,7 +81,7 @@ func runServe(args []string, status io.Writer) error {
 	return http.Serve(l, h)
 }
 
-// refreshEvery is how often the Server prepares the open Batch with no Change, so that developers' commits on the
+// refreshEvery is how often the Server refreshes every view with no Change, so that developers' commits on the
 // default branch reach the page and Lookups without anyone's action.
 const refreshEvery = 30 * time.Second
 

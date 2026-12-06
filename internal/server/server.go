@@ -36,14 +36,10 @@ type Options struct {
 // else.
 func New(o Options) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", o.page)
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(
+	mux.Handle("GET /{$}", o.viewing(http.HandlerFunc(servePage)))
+	mux.Handle("/mcp", o.viewing(mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
-			o, err := o.on(r.Context().Value(personKey{}).(person.Person))
-			if err != nil {
-				fmt.Fprintf(o.Log, "open a view: %s\n", err)
-				return nil
-			}
+			o := r.Context().Value(optionsKey{}).(Options)
 			release := o.reading()
 			b := branch(o.Root)
 			release()
@@ -61,7 +57,7 @@ func New(o Options) http.Handler {
 		},
 		// The proxy reaches the loopback listener with the upstream's Host, which the SDK's DNS-rebinding guard
 		// would refuse.
-		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true}))
+		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 		p, err := o.People.Resolve(r.Header)
@@ -77,14 +73,38 @@ func New(o Options) http.Handler {
 
 type personKey struct{}
 
-// page serves the glossary page, as ubiq html renders it, with the Person's name and role.
-func (o Options) page(w http.ResponseWriter, r *http.Request) {
-	p := r.Context().Value(personKey{}).(person.Person)
-	o, err := o.on(p)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+type optionsKey struct{}
+
+// viewing serves next with o as it serves the request's Person, opening the view their key picks, in the request's
+// context. A view that cannot be opened refuses the request with 503 and a sentence that names it, and logs git's
+// reason, which names the clone's paths.
+func (o Options) viewing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.Context().Value(personKey{}).(person.Person)
+		on, err := o.on(p)
+		if err != nil {
+			fmt.Fprintf(o.Log, "open %s for %s: %s\n", viewName(key(p)), label(p), err)
+			http.Error(w, "The Server could not open "+viewName(key(p))+" to read, so it refuses the request; its log "+
+				"holds git's reason.", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), optionsKey{}, on)))
+	})
+}
+
+// viewName names the view k keys in a sentence.
+func viewName(k batch.Key) string {
+	if k == batch.DefaultBranch {
+		return "the default branch"
 	}
+	return "the Batch " + string(k)
+}
+
+// servePage serves the glossary page, as ubiq html renders it, with the Person's name and role, from the view the
+// request's Person reads.
+func servePage(w http.ResponseWriter, r *http.Request) {
+	p := r.Context().Value(personKey{}).(person.Person)
+	o := r.Context().Value(optionsKey{}).(Options)
 	release := o.reading()
 	model, err := glossary.Load(o.Root)
 	release()
@@ -101,10 +121,15 @@ func (o Options) page(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, html)
 }
 
-// key is the key of the view a request on behalf of p reads and changes, one rule for the page and every MCP tool.
-// For now every Person's is the open Batch.
-func key(person.Person) batch.Key {
-	return batch.OpenBatch
+// key is the key of the view a request on behalf of p reads and changes, one rule for the page and every MCP tool: a
+// Writer's own Batch, the default branch with their unmerged Changes on top, or the default branch alone for a Reader
+// and for a Writer whose identity carries no email.
+func key(p person.Person) batch.Key {
+	if p.Role != person.Writer {
+		return batch.DefaultBranch
+	}
+	k, _ := batch.For(p.Email)
+	return k
 }
 
 // on is o as it serves one request on behalf of p: reading and changing the view p's key picks, its Root that view's

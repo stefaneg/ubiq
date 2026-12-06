@@ -1,8 +1,6 @@
 package server
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,7 +11,7 @@ import (
 
 func TestARecordedADRLandsNumberedAndSluggedAndTheNextLookupMentionsIt(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
-	url, root, _ := serveOrigin(t, origin, ada)
+	url, _, _ := serveOrigin(t, origin, ada)
 	cs := connect(t, url)
 
 	text, isErr := call(t, cs, "record_adr", map[string]any{
@@ -23,12 +21,11 @@ func TestARecordedADRLandsNumberedAndSluggedAndTheNextLookupMentionsIt(t *testin
 
 	path := "docs/adr/0002-pin-images-by-digest.md"
 	adr := "# Pin Images by digest\n\nEvery Tag moves.\n\nA digest does not.\n"
-	body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
-	require.NoError(t, err)
-	assert.Equal(t, adr, string(body))
+	body := glossarytest.Git(t, "", "--git-dir", origin, "show", adas+":"+path) + "\n"
+	assert.Equal(t, adr, body)
 	assert.Equal(t, "Ada Lovelace|ada@example.com|ubiq-bot|bot@example.com|Record ADR Pin Images by digest|",
-		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", "ubiq/1"))
-	assert.Equal(t, "Recorded "+path+" in commit "+onOrigin(t, origin, "%H", "ubiq/1")+" on the Batch ubiq/1.\n\n"+
+		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", adas))
+	assert.Equal(t, "Recorded "+path+" in commit "+onOrigin(t, origin, "%H", adas)+" on the Batch "+adas+".\n\n"+
 		adr+"\nThe Change introduced no Findings.\n", text)
 
 	text, isErr = call(t, cs, "lookup", map[string]any{"words": []string{"Tag"}})

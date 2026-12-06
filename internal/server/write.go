@@ -25,32 +25,32 @@ const defineDescription = `Define a new Term in this repository's glossary. Writ
 	`mention of an existing Term, or its plural, becomes a Reference, and everything else stays as typed. The Term goes ` +
 	`at the end of the Cluster you name, a Cluster that does not exist yet is created, and with no Cluster it goes ` +
 	`after the last Term. Name the Context when the repository has more than one. The Term lands at once as a commit ` +
-	`authored by you in the open Batch, a ubiq/<n> branch a Maintainer merges, and the next lookup sees it. The answer ` +
+	`authored by you on your own Batch, the branch ubiq/<your-email-slug> a Maintainer merges, and the next lookup sees it. The answer ` +
 	`is the Term as it now reads, the commit, the Batch, and the Findings the Change introduced, which warn and never ` +
-	`refuse. Refused when you are a Reader, when the Term exists in that Context, even written with other case, ` +
+	`refuse. Refused when you are a Reader or your identity carries no email, when the Term exists in that Context, even written with other case, ` +
 	`spacing or punctuation, when the Context does not exist, or when the name or definition is empty. Look the words up first so the definition reuses existing Terms.`
 
 const reviseDescription = `Revise a Term in this repository's glossary. Look it up first: the definition, as plain ` +
 	`text, and the avoid list replace the Term's in full, and existing Term names in the definition become References. ` +
 	`Name a Cluster to move the Term to the end of it, creating it when it does not exist; give new_name to rename the ` +
 	`Term and rewrite every Reference to it in every glossary. Name the Context when the repository has more than one. ` +
-	`The Change lands at once as a commit authored by you in the open Batch, a ubiq/<n> branch a Maintainer merges. ` +
+	`The Change lands at once as a commit authored by you on your own Batch, the branch ubiq/<your-email-slug> a Maintainer merges. ` +
 	`The answer is the Term as it now reads, the commit, the Batch, and the Findings the Change introduced. Refused ` +
-	`when you are a Reader, when the Term does not exist in that Context or new_name names another that does, even ` +
+	`when you are a Reader or your identity carries no email, when the Term does not exist in that Context or new_name names another that does, even ` +
 	`written with other case, spacing or punctuation, when the Context does not exist, or when the name or definition is empty.`
 
 const removeDescription = `Remove a Term from this repository's glossary. Name the Context when the repository has ` +
-	`more than one. The Change lands at once as a commit authored by you in the open Batch, a ubiq/<n> branch a ` +
+	`more than one. The Change lands at once as a commit authored by you on your own Batch, the branch ubiq/<your-email-slug> a ` +
 	`Maintainer merges. The answer is the commit, the Batch, and the Findings the Change introduced, among them each ` +
-	`Unresolved Phrase where the Term was referenced, to repair with revise_term next. Refused when you are a Reader, ` +
+	`Unresolved Phrase where the Term was referenced, to repair with revise_term next. Refused when you are a Reader or your identity carries no email, ` +
 	`when the Term does not exist in that Context, when the Context does not exist, or when the name is empty.`
 
 const recordDescription = `Record an ADR, a decision that is hard to reverse, in this repository's docs/adr. Give a ` +
 	`short title and the text as plain paragraphs: what the context was, what was decided, and why. The Server numbers ` +
 	`the file after the highest existing ADR, slugs the title, and puts the title above the text as its heading. The ` +
-	`ADR lands at once as a commit authored by you in the open Batch, a ubiq/<n> branch a Maintainer merges, and the ` +
+	`ADR lands at once as a commit authored by you on your own Batch, the branch ubiq/<your-email-slug> a Maintainer merges, and the ` +
 	`next lookup names it beside the Terms it mentions. The answer is the ADR's path and text, the commit, the Batch, ` +
-	`and the Findings the Change introduced. Refused when you are a Reader, when the title or text is empty, or when ` +
+	`and the Findings the Change introduced. Refused when you are a Reader or your identity carries no email, when the title or text is empty, or when ` +
 	`an ADR with the same slug exists.`
 
 type defineInput struct {
@@ -119,7 +119,7 @@ func addWriteTool[In any](o Options, s *mcp.Server, tool *mcp.Tool, run func(per
 	return tool.Name
 }
 
-// writer is the Person calling, refused unless a Writer.
+// writer is the Person calling, refused unless a Writer whose identity carries an email to name their Batch by.
 func (o Options) writer(req *mcp.CallToolRequest) (person.Person, error) {
 	p, err := o.People.Resolve(mcpserver.Header(req))
 	if err != nil {
@@ -132,6 +132,10 @@ func (o Options) writer(req *mcp.CallToolRequest) (person.Person, error) {
 		}
 		return person.Person{}, fmt.Errorf("%s is a Reader here, and only a Person whose %s claim holds %s may make Changes.",
 			called(p), o.Writers.Claim, values)
+	}
+	if _, ok := batch.For(p.Email); !ok {
+		return person.Person{}, fmt.Errorf("%s's identity carries no email, so there is no Batch for their Changes to land on.",
+			called(p))
 	}
 	return p, nil
 }
@@ -151,7 +155,7 @@ type landed struct {
 	introduced []health.Finding
 }
 
-// land lands one Change in the open Batch for p, the one flow every write tool shares. valid is why the input is
+// land lands one Change on p's Batch, the one flow every write tool shares. valid is why the input is
 // refused, before the repository is locked or the Batch prepared, or nil. run gets the Domain Model as read and
 // answers what to change; an error it answers is refused as a sentence. The Change is refused, and nothing lands,
 // when the Domain Model no longer reads after it.

@@ -10,7 +10,7 @@ import (
 	"github.com/stefaneg/ubiq/internal/person"
 )
 
-// define lands in as a new Term in the open Batch and answers the Term as it now reads, the commit, the Batch and the
+// define lands in as a new Term on the Writer's Batch and answers the Term as it now reads, the commit, the Batch and the
 // Findings the Change introduced.
 func (o Options) define(p person.Person, in defineInput) (string, error) {
 	t := in.term()
@@ -37,7 +37,7 @@ func (o Options) define(p person.Person, in defineInput) (string, error) {
 	return l.answer("Defined "+t.Name, l.lookedUp(t.Context, t.Name)), nil
 }
 
-// revise lands in in the open Batch: the Term's definition and Avoided Words replaced, moved to the Cluster named and
+// revise lands in on the Writer's Batch: the Term's definition and Avoided Words replaced, moved to the Cluster named and
 // renamed, with every Reference to it rewritten. It answers the Term as it now reads, the commit, the Batch and the
 // Findings the Change introduced.
 func (o Options) revise(p person.Person, in reviseInput) (string, error) {
@@ -78,7 +78,7 @@ func (o Options) revise(p person.Person, in reviseInput) (string, error) {
 	return l.answer(did, l.lookedUp(t.Context, name)), nil
 }
 
-// remove lands the removal of the Term in names in the open Batch, and answers the commit, the Batch and the Findings
+// remove lands the removal of the Term in names on the Writer's Batch, and answers the commit, the Batch and the Findings
 // the Change introduced, among them each Unresolved Phrase the removal left.
 func (o Options) remove(p person.Person, in removeInput) (string, error) {
 	var name string

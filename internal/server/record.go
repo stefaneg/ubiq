@@ -10,7 +10,7 @@ import (
 	"github.com/stefaneg/ubiq/internal/person"
 )
 
-// record lands a new ADR in the repository's own ADR directory, never a Context's, in the open Batch, and answers its
+// record lands a new ADR in the repository's own ADR directory, never a Context's, on the Writer's Batch, and answers its
 // path, the ADR as it now reads, the commit, the Batch and the Findings the Change introduced.
 func (o Options) record(p person.Person, in recordInput) (string, error) {
 	var file, body string

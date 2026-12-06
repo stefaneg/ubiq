@@ -21,12 +21,12 @@ func TestARenameByAWriterLandsOneCommitRewritingEveryGlossaryThatRefersToTheTerm
 	})
 	require.False(t, isErr, text)
 
-	commit := onOrigin(t, origin, "%H", "ubiq/1")
+	commit := onOrigin(t, origin, "%H", adas)
 	assert.Equal(t, "Ada Lovelace|ada@example.com|ubiq-bot|bot@example.com|Revise Term Image|",
-		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", "ubiq/1"))
+		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", adas))
 	assert.Equal(t, "GLOSSARY-MAP.md\nGLOSSARY.md\ninternal/stacks/GLOSSARY.md\ninternal/workspace/GLOSSARY.md",
-		glossarytest.Git(t, "", "--git-dir", origin, "show", "--name-only", "--format=", "ubiq/1"))
-	assert.True(t, strings.HasPrefix(text, "Revised Image, now named Picture, in commit "+commit+" on the Batch ubiq/1.\n\n"+
+		glossarytest.Git(t, "", "--git-dir", origin, "show", "--name-only", "--format=", adas))
+	assert.True(t, strings.HasPrefix(text, "Revised Image, now named Picture, in commit "+commit+" on the Batch "+adas+".\n\n"+
 		"Picture (Workspace › Pictures), internal/workspace/GLOSSARY.md:19\n"+
 		"  An OCI image built from a Workspace.\n"+
 		"  avoid: container image\n"+
@@ -46,10 +46,10 @@ func TestARemoveByAWriterLandsAndReturnsTheUnresolvedPhrasesItLeft(t *testing.T)
 	text, isErr := call(t, connect(t, url), "remove_term", map[string]any{"context": "Common", "name": "unit of work"})
 	require.False(t, isErr, text)
 
-	commit := onOrigin(t, origin, "%H", "ubiq/1")
+	commit := onOrigin(t, origin, "%H", adas)
 	assert.Equal(t, "Ada Lovelace|ada@example.com|ubiq-bot|bot@example.com|Remove Term Unit of Work|",
-		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", "ubiq/1"))
-	assert.Equal(t, "Removed Unit of Work in commit "+commit+" on the Batch ubiq/1.\n"+
+		onOrigin(t, origin, "%an|%ae|%cn|%ce|%s|%b", adas))
+	assert.Equal(t, "Removed Unit of Work in commit "+commit+" on the Batch "+adas+".\n"+
 		"\nFindings the Change introduced:\n"+
 		"GLOSSARY.md: unresolved: Units of Work: Common: Run\n"+
 		"GLOSSARY.md:25: orphan: Run: no references in or out\n", text)
