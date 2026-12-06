@@ -105,7 +105,11 @@ refs or worktree list (fetch, push, adding a worktree) holds one clone-wide lock
 before it takes its View's lock.
 
 **The page** at `/` is the `ubiq html` page, Health Check included, with the Person's name and role at the top. No
-separate routes.
+separate routes. A Writer with a Batch also gets a toggle there between "with my Batch", their own View and the
+default, and "Default Branch", which reads the default branch alone, exactly what a Reader sees. The choice lives in
+the URL as `?on=default`, so it can be bookmarked, and nothing is stored on the Server. The switch is the page's only:
+every MCP tool reads the Writer's own View whatever the page chose. A Reader, and a Writer with no Batch (see Batch
+state), get no toggle, and `?on=default` changes nothing for them.
 
 **The read tools** are one set, identical in stdio `ubiq mcp` and on the Server, with the same input and output:
 

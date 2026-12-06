@@ -534,7 +534,13 @@ func TestARequestWhoseViewCannotOpenIsRefusedWithAReason(t *testing.T) {
 // empty.
 func pageAs(t *testing.T, url string, name onBehalfOf) string {
 	t.Helper()
-	res, err := (&http.Client{Transport: name}).Get(url + "/")
+	return pageAt(t, url+"/", name)
+}
+
+// pageAt is the page at target, a URL with its path and query, as the Server serves it to the Person named.
+func pageAt(t *testing.T, target string, name onBehalfOf) string {
+	t.Helper()
+	res, err := (&http.Client{Transport: name}).Get(target)
 	require.NoError(t, err)
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
