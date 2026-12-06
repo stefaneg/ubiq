@@ -345,7 +345,7 @@ func TestAChangeWhileTheBatchConflictsIsRefusedAndAResolutionLetsTheNextOneLand(
 
 	text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
 	assert.True(t, isErr)
-	assert.Equal(t, refusal, text)
+	assert.Equal(t, noticed(refusal), text)
 	assert.Equal(t, "Define Term Digest", onOrigin(t, origin, "%s", adas))
 	assert.Contains(t, lookedUp(t, cs, "Digest"), "A content hash.", "reads continue")
 
@@ -373,7 +373,7 @@ func TestAConflictOnOneWritersBatchRefusesOnlyTheirChanges(t *testing.T) {
 
 	text, isErr := call(t, asAda, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
 	assert.True(t, isErr)
-	assert.Equal(t, refusal, text)
+	assert.Equal(t, noticed(refusal), text)
 	assert.Contains(t, define(t, connectVia(t, url, onBehalfOf("grace")), "Registry", "A server."), "on the Batch "+graces+".")
 	assert.Contains(t, glossarytest.Git(t, "", "--git-dir", origin, "show", graces+":GLOSSARY.md"), "**Mirror**")
 }
@@ -416,7 +416,7 @@ func TestAConflictFoundWhenAServerFirstReadsTheBatchIsLoggedAndReadsKeepAnswerin
 	cs := connect(t, url)
 	assert.Contains(t, lookedUp(t, cs, "Digest"), "A content hash.", "the clone serves the Batch as it stands")
 	text, _ := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
-	assert.Equal(t, refusal, text)
+	assert.Equal(t, noticed(refusal), text)
 }
 
 // serveRepository stands the Server up over a clone of origin, as serveOrigin does, and returns its URL, its Batch
@@ -462,7 +462,7 @@ func TestAConflictIsLoggedOnceUntilItChanges(t *testing.T) {
 	for range 2 {
 		repo.Refresh()
 		text, _ := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
-		assert.Equal(t, refusal, text)
+		assert.Equal(t, noticed(refusal), text)
 	}
 	assert.Equal(t, 1, strings.Count(log.String(), refusal))
 }

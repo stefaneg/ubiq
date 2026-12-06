@@ -50,7 +50,8 @@ const healthDescription = `Run the Health Check on this repository's Domain Mode
 
 const whoamiDescription = `Tell who this server acts for: the Person's name, email and role. Over stdio that is the ` +
 	`git identity of the working tree with role Maintainer; on the Server it is the logged-in Person, a Reader or a ` +
-	`Writer. Call it to learn what you may do here.`
+	`Writer, and a Writer with a Batch also learns whether it is open or conflicts with the Default Branch. Call it to ` +
+	`learn what you may do here.`
 
 type lookupInput struct {
 	Words []string `json:"words" jsonschema:"the words to look up, each a word, a phrase or an identifier"`

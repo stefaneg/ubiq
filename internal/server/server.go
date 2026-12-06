@@ -50,7 +50,7 @@ func New(o Options) http.Handler {
 					}
 					return next(ctx, method, req)
 				}
-			})
+			}, o.reportingBatch(r.Context().Value(personKey{}).(person.Person)))
 			return s
 		},
 		// The proxy reaches the loopback listener with the upstream's Host, which the SDK's DNS-rebinding guard

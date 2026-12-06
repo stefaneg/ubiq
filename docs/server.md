@@ -113,7 +113,7 @@ separate routes.
 | `lookup` | `words`, a list | For each word, what `ubiq lookup` prints. The Term header line is `Name (Context › Cluster), path:line`; the Cluster is left out when the Term sits under none. |
 | `check` | `text` | What `ubiq check` prints: the Terms and Avoided Words the text uses and its Candidate Phrases. |
 | `health` | none | The whole Health Check as `ubiq health` prints it, one `path:line: rule: name: note` line per Finding and the summary line. |
-| `whoami` | none | On the Server: the Person's name, email and role, Reader or Writer, nothing about claims or the proxy. In stdio: the git identity of the working tree (`user.name`, `user.email`, or "unset") with role Maintainer. |
+| `whoami` | none | On the Server: the Person's name, email and role, Reader or Writer, nothing about claims or the proxy, and for a Writer with a Batch a line `batch: ubiq/<email>, open` or `batch: ubiq/<email>, in conflict with the Default Branch in <files>`. In stdio: the git identity of the working tree (`user.name`, `user.email`, or "unset") with role Maintainer. |
 
 ## Writes
 
@@ -198,6 +198,15 @@ has is current for every read. A Writer's View is brought up to date on first us
 not by the timer: refreshing every View regularly is left to
 [#39](https://github.com/stefaneg/ubiq/issues/39) and [#40](https://github.com/stefaneg/ubiq/issues/40). A conflict
 found on first use is logged, once until it changes, and is not fatal: the View serves the Batch as it stands.
+
+**Batch state.** The Server knows a Writer's Batch state from refs, never from comparing worktrees, so it is as fresh
+as the last fetch or push. It merges the default branch and the Writer's Batch as the clone last fetched them, with
+`git merge-tree --write-tree` and nothing checked out, and compares the result with the default branch: the same
+tree is no Batch, even while the branch is still on origin, as after a squash merge or once every Change is reverted;
+a different tree is an open Batch; a merge that conflicts is a Batch in conflict, with the files that conflict.
+`whoami` gives the state, and while the Batch conflicts every tool's result, read or write, ends with the line "Your
+Batch conflicts with the Default Branch; you read it without the latest Default Branch." A Reader, and a Writer with
+no Batch, get neither.
 
 **Merging.** A Maintainer merges a Batch into the default branch by hand, opening a pull request or merge request if
 the repository wants one, by fast-forward, merge commit, squash or rebase: the repository's merge policy decides, not

@@ -37,8 +37,9 @@ type Repository struct {
 	log io.Writer
 
 	shared sync.Mutex // one git operation at a time that writes the clone's shared refs or worktree list
-	mu     sync.Mutex // guards views
+	mu     sync.Mutex // guards views and main
 	views  map[Key]*View
+	main   string // the default branch's name, as a view last learned it from origin
 }
 
 // Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the default branch
@@ -352,6 +353,9 @@ func (v *View) defaultBranch() (string, error) {
 	for _, line := range strings.Split(out, "\n") {
 		if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
 			name, _, _ := strings.Cut(ref, "\t")
+			v.repo.mu.Lock()
+			v.repo.main = name
+			v.repo.mu.Unlock()
 			return name, nil
 		}
 	}
