@@ -21,37 +21,41 @@ import (
 	"github.com/stefaneg/ubiq/internal/prose"
 )
 
-const defineDescription = `Define a new Term in this repository's glossary. Write the definition as plain text: every ` +
-	`mention of an existing Term, or its plural, becomes a Reference, and everything else stays as typed. The Term goes ` +
-	`at the end of the Cluster you name, a Cluster that does not exist yet is created, and with no Cluster it goes ` +
-	`after the last Term. Name the Context when the repository has more than one. The Term lands at once as a commit ` +
-	`authored by you in the open Batch, a ubiq/<n> branch a Maintainer merges, and the next lookup sees it. The answer ` +
-	`is the Term as it now reads, the commit, the Batch, and the Findings the Change introduced, which warn and never ` +
-	`refuse. Refused when you are a Reader, when the Term exists in that Context, even written with other case, ` +
-	`spacing or punctuation, when the Context does not exist, or when the name or definition is empty. Look the words up first so the definition reuses existing Terms.`
+const defineDescription = `Define a new Term in this repository's glossary. Write the definition as plain text: ` +
+	`every mention of an existing Term, or its plural, becomes a Reference, and everything else stays as typed. The ` +
+	`Term goes at the end of the Cluster you name, a Cluster that does not exist yet is created, and with no Cluster ` +
+	`it goes after the last Term. Name the Context when the repository has more than one. The Term lands at once as ` +
+	`a commit authored by you on your own Batch, the branch ubiq/<your email> a Maintainer merges, and the next ` +
+	`lookup sees it. The answer is the Term as it now reads, the commit, the Batch, and the Findings the Change ` +
+	`introduced, which warn and never refuse. Refused when you are a Reader or your email cannot name a Batch, when ` +
+	`the Term exists in that Context, even written with other case, spacing or punctuation, when the Context does ` +
+	`not exist, or when the name or definition is empty. Look the words up first so the definition reuses existing ` +
+	`Terms.`
 
 const reviseDescription = `Revise a Term in this repository's glossary. Look it up first: the definition, as plain ` +
-	`text, and the avoid list replace the Term's in full, and existing Term names in the definition become References. ` +
-	`Name a Cluster to move the Term to the end of it, creating it when it does not exist; give new_name to rename the ` +
-	`Term and rewrite every Reference to it in every glossary. Name the Context when the repository has more than one. ` +
-	`The Change lands at once as a commit authored by you in the open Batch, a ubiq/<n> branch a Maintainer merges. ` +
-	`The answer is the Term as it now reads, the commit, the Batch, and the Findings the Change introduced. Refused ` +
-	`when you are a Reader, when the Term does not exist in that Context or new_name names another that does, even ` +
-	`written with other case, spacing or punctuation, when the Context does not exist, or when the name or definition is empty.`
+	`text, and the avoid list replace the Term's in full, and existing Term names in the definition become ` +
+	`References. Name a Cluster to move the Term to the end of it, creating it when it does not exist; give new_name ` +
+	`to rename the Term and rewrite every Reference to it in every glossary. Name the Context when the repository ` +
+	`has more than one. The Change lands at once as a commit authored by you on your own Batch, the branch ` +
+	`ubiq/<your email> a Maintainer merges. The answer is the Term as it now reads, the commit, the Batch, and the ` +
+	`Findings the Change introduced. Refused when you are a Reader or your email cannot name a Batch, when the Term ` +
+	`does not exist in that Context or new_name names another that does, even written with other case, spacing or ` +
+	`punctuation, when the Context does not exist, or when the name or definition is empty.`
 
 const removeDescription = `Remove a Term from this repository's glossary. Name the Context when the repository has ` +
-	`more than one. The Change lands at once as a commit authored by you in the open Batch, a ubiq/<n> branch a ` +
-	`Maintainer merges. The answer is the commit, the Batch, and the Findings the Change introduced, among them each ` +
-	`Unresolved Phrase where the Term was referenced, to repair with revise_term next. Refused when you are a Reader, ` +
-	`when the Term does not exist in that Context, when the Context does not exist, or when the name is empty.`
+	`more than one. The Change lands at once as a commit authored by you on your own Batch, the branch ubiq/<your ` +
+	`email> a Maintainer merges. The answer is the commit, the Batch, and the Findings the Change introduced, among ` +
+	`them each Unresolved Phrase where the Term was referenced, to repair with revise_term next. Refused when you ` +
+	`are a Reader or your email cannot name a Batch, when the Term does not exist in that Context, when the Context ` +
+	`does not exist, or when the name is empty.`
 
 const recordDescription = `Record an ADR, a decision that is hard to reverse, in this repository's docs/adr. Give a ` +
-	`short title and the text as plain paragraphs: what the context was, what was decided, and why. The Server numbers ` +
-	`the file after the highest existing ADR, slugs the title, and puts the title above the text as its heading. The ` +
-	`ADR lands at once as a commit authored by you in the open Batch, a ubiq/<n> branch a Maintainer merges, and the ` +
-	`next lookup names it beside the Terms it mentions. The answer is the ADR's path and text, the commit, the Batch, ` +
-	`and the Findings the Change introduced. Refused when you are a Reader, when the title or text is empty, or when ` +
-	`an ADR with the same slug exists.`
+	`short title and the text as plain paragraphs: what the context was, what was decided, and why. The Server ` +
+	`numbers the file after the highest existing ADR, slugs the title, and puts the title above the text as its ` +
+	`heading. The ADR lands at once as a commit authored by you on your own Batch, the branch ubiq/<your email> a ` +
+	`Maintainer merges, and the next lookup names it beside the Terms it mentions. The answer is the ADR's path and ` +
+	`text, the commit, the Batch, and the Findings the Change introduced. Refused when you are a Reader or your ` +
+	`email cannot name a Batch, when the title or text is empty, or when an ADR with the same slug exists.`
 
 type defineInput struct {
 	Name       string   `json:"name" jsonschema:"the Term's name, as it should be written"`
@@ -104,13 +108,13 @@ func (o Options) addWriteTools(s *mcp.Server) map[string]bool {
 
 // addWriteTool adds tool to s, answering a Writer's call with what run answers and refusing anyone else's, and
 // answers the tool's name.
-func addWriteTool[In any](o Options, s *mcp.Server, tool *mcp.Tool, run func(person.Person, In) (string, error)) string {
+func addWriteTool[In any](o Options, s *mcp.Server, tool *mcp.Tool, run func(author, In) (string, error)) string {
 	mcp.AddTool(s, tool, func(_ context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		p, err := o.writer(req)
+		a, err := o.author(req)
 		if err != nil {
 			return nil, nil, err
 		}
-		out, err := run(p, in)
+		out, err := run(a, in)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -119,21 +123,23 @@ func addWriteTool[In any](o Options, s *mcp.Server, tool *mcp.Tool, run func(per
 	return tool.Name
 }
 
-// writer is the Person calling, refused unless a Writer.
-func (o Options) writer(req *mcp.CallToolRequest) (person.Person, error) {
+// author is a Writer making a Change, and the Batch it lands on.
+type author struct {
+	person.Person
+	batch batch.Key
+}
+
+// author is the Person calling as the author of a Change, refused unless they have a Batch.
+func (o Options) author(req *mcp.CallToolRequest) (author, error) {
 	p, err := o.People.Resolve(mcpserver.Header(req))
 	if err != nil {
-		return person.Person{}, err
+		return author{}, err
 	}
-	if p.Role != person.Writer {
-		values := strings.Join(o.Writers.Values, ", ")
-		if len(o.Writers.Values) > 1 {
-			values = "one of " + values
-		}
-		return person.Person{}, fmt.Errorf("%s is a Reader here, and only a Person whose %s claim holds %s may make Changes.",
-			called(p), o.Writers.Claim, values)
+	k, err := o.batchOf(p)
+	if err != nil {
+		return author{}, err
 	}
-	return p, nil
+	return author{Person: p, batch: k}, nil
 }
 
 // change is what one write tool changes: the new text of each file, by path relative to the root, the commit's
@@ -151,30 +157,36 @@ type landed struct {
 	introduced []health.Finding
 }
 
-// land lands one Change in the open Batch for p, the one flow every write tool shares. valid is why the input is
-// refused, before the repository is locked or the Batch prepared, or nil. run gets the Domain Model as read and
-// answers what to change; an error it answers is refused as a sentence. The Change is refused, and nothing lands,
-// when the Domain Model no longer reads after it.
-func (o Options) land(p person.Person, tool string, valid error, run func(before *glossary.Model) (change, error)) (landed, error) {
+// land lands one Change on a's Batch, the one flow every write tool shares. valid is why the input is refused, before
+// the repository is locked or the Batch prepared, or nil. run gets the root of the Batch's view and the Domain Model as
+// read there, and answers what to change; an error it answers is refused as a sentence. The Change is refused, and
+// nothing lands, when the Domain Model no longer reads after it.
+func (o Options) land(a author, tool string, valid error, run func(root string, before *glossary.Model) (change, error),
+) (landed, error) {
 	if valid != nil {
 		return landed{}, errors.New(prose.Sentence(valid.Error()))
 	}
 	if o.Batches == nil {
 		return landed{}, errors.New("This Server has no origin to land Changes in.")
 	}
+	v, err := o.Batches.View(a.batch)
+	if err != nil {
+		return landed{}, err
+	}
+	root := v.Root()
 	var l landed
 	var c change
-	at, err := o.Batches.Change(batch.Identity{Name: p.Name, Email: p.Email}, func() (batch.Commit, error) {
-		before, err := glossary.Load(o.Root)
+	at, err := v.Change(batch.Identity{Name: a.Name, Email: a.Email}, func() (batch.Commit, error) {
+		before, err := glossary.Load(root)
 		if err != nil {
 			return batch.Commit{}, err
 		}
-		if c, err = run(before); err != nil {
+		if c, err = run(root, before); err != nil {
 			return batch.Commit{}, errors.New(prose.Sentence(err.Error()))
 		}
 		var paths []string
 		for path, text := range c.files {
-			file := filepath.Join(o.Root, filepath.FromSlash(path))
+			file := filepath.Join(root, filepath.FromSlash(path))
 			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 				return batch.Commit{}, err
 			}
@@ -184,7 +196,7 @@ func (o Options) land(p person.Person, tool string, valid error, run func(before
 			paths = append(paths, path)
 		}
 		slices.Sort(paths)
-		if l.after, err = glossary.Load(o.Root); err != nil {
+		if l.after, err = glossary.Load(root); err != nil {
 			return batch.Commit{}, fmt.Errorf("The Domain Model would no longer read after the Change %q: %s.", c.subject, err)
 		}
 		l.introduced = newFindings(health.Check(before), health.Check(l.after))
@@ -194,7 +206,7 @@ func (o Options) land(p person.Person, tool string, valid error, run func(before
 		return landed{}, err
 	}
 	l.Landed = at
-	fmt.Fprintf(o.Log, "Change %s %s by %s: %s on %s\n", tool, c.named, label(p), at.Commit, at.Batch)
+	fmt.Fprintf(o.Log, "Change %s %s by %s: %s on %s\n", tool, c.named, label(a.Person), at.Commit, string(at.Batch))
 	return l, nil
 }
 
@@ -202,7 +214,7 @@ func (o Options) land(p person.Person, tool string, valid error, run func(before
 // reads, when not empty, then the Findings the Change introduced.
 func (l landed) answer(did, body string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s in commit %s on the Batch %s.\n", did, l.Commit, l.Batch)
+	fmt.Fprintf(&b, "%s in commit %s on %s.\n", did, l.Commit, l.Batch)
 	if body != "" {
 		b.WriteString("\n" + body)
 	}
@@ -280,8 +292,8 @@ func called(p person.Person) string {
 	return "This Person"
 }
 
-// read is the text of the file at path relative to the root.
-func (o Options) read(path string) (string, error) {
-	b, err := os.ReadFile(filepath.Join(o.Root, filepath.FromSlash(path)))
+// read is the text of the file at path relative to root.
+func read(root, path string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
 	return string(b), err
 }

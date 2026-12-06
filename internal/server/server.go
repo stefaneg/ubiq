@@ -22,11 +22,11 @@ import (
 
 // Options build the Server.
 type Options struct {
-	Root    string          // the repository the Server reads
+	Root    string          // the repository the Server reads when it has no Batch repository
 	Version string          // ubiq's version, told to MCP clients
 	People  person.Resolver // who each request is on behalf of
 	Writers person.WriterRule
-	Batches *batch.Repository // where Changes land; a Server without one refuses every write
+	Batches *batch.Repository // the views reads and Changes go through; a Server without one refuses every Change
 	Log     io.Writer         // one line per request and per Change
 }
 
@@ -34,18 +34,19 @@ type Options struct {
 // else.
 func New(o Options) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", o.page)
-	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server {
-			release := o.reading()
-			b := branch(o.Root)
+	mux.Handle("GET /{$}", o.viewing(http.HandlerFunc(servePage)))
+	mux.Handle("/mcp", o.viewing(mcp.NewStreamableHTTPHandler(
+		func(r *http.Request) *mcp.Server {
+			q := r.Context().Value(requestKey{}).(request)
+			release := q.reading()
+			b := branch(q.root)
 			release()
-			s := mcpserver.New(o.Root, o.Version, o.People, b)
+			s := mcpserver.New(q.root, o.Version, o.People, b, string(q.unmade))
 			writes := o.addWriteTools(s)
 			s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 				return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 					if call, ok := req.(*mcp.CallToolRequest); ok && !writes[call.Params.Name] {
-						defer o.reading()()
+						defer q.reading()()
 					}
 					return next(ctx, method, req)
 				}
@@ -54,7 +55,7 @@ func New(o Options) http.Handler {
 		},
 		// The proxy reaches the loopback listener with the upstream's Host, which the SDK's DNS-rebinding guard
 		// would refuse.
-		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true}))
+		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 		p, err := o.People.Resolve(r.Header)
@@ -70,11 +71,41 @@ func New(o Options) http.Handler {
 
 type personKey struct{}
 
-// page serves the glossary page, as ubiq html renders it, with the Person's name and role.
-func (o Options) page(w http.ResponseWriter, r *http.Request) {
+type requestKey struct{}
+
+// request is what one request on behalf of a Person reads: the directory, and the view it is.
+type request struct {
+	root   string
+	view   *batch.View // nil without a Batch repository
+	unmade batch.Key   // the Writer's Batch, when origin does not have it yet; DefaultBranch otherwise
+}
+
+// viewing serves next with the request the request's Person makes, opening the view their key picks, in the
+// request's context. A view that cannot be opened refuses the request with 503 and a sentence that names it, and logs
+// git's reason, which names the clone's paths.
+func (o Options) viewing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.Context().Value(personKey{}).(person.Person)
+		k, unmade := o.viewKey(p)
+		q, err := o.open(k)
+		q.unmade = unmade
+		if err != nil {
+			fmt.Fprintf(o.Log, "open %s for %s: %s\n", k, label(p), err)
+			http.Error(w, "The Server could not open "+k.String()+" to read, so it refuses the request; its log "+
+				"holds git's reason.", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestKey{}, q)))
+	})
+}
+
+// servePage serves the glossary page, as ubiq html renders it, with the Person's name and role, from the view the
+// request's Person reads.
+func servePage(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(personKey{}).(person.Person)
-	release := o.reading()
-	model, err := glossary.Load(o.Root)
+	q := r.Context().Value(requestKey{}).(request)
+	release := q.reading()
+	model, err := glossary.Load(q.root)
 	release()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -89,13 +120,57 @@ func (o Options) page(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, html)
 }
 
-// reading holds off every Change and Refresh of the Batch repository until release is called, so a read never sees
-// the clone mid-change; without a Batch repository nothing changes the clone and it holds nothing off.
-func (o Options) reading() (release func()) {
+// viewKey is the key of the view a request on behalf of p reads, one rule for the page and every MCP tool: a Writer's
+// own Batch, the default branch with their unmerged Changes on top, once origin has it; otherwise the default branch
+// alone, and unmade is the Writer's Batch, which their first Change makes.
+func (o Options) viewKey(p person.Person) (k, unmade batch.Key) {
+	k, err := o.batchOf(p)
+	switch {
+	case err != nil || o.Batches == nil:
+		return batch.DefaultBranch, batch.DefaultBranch
+	case !o.Batches.OnOrigin(k):
+		return batch.DefaultBranch, k
+	}
+	return k, batch.DefaultBranch
+}
+
+// batchOf is the Batch p's Changes land on, or why p has none: p is a Reader, or p's email names no Batch.
+func (o Options) batchOf(p person.Person) (batch.Key, error) {
+	if p.Role != person.Writer {
+		values := strings.Join(o.Writers.Values, ", ")
+		if len(o.Writers.Values) > 1 {
+			values = "one of " + values
+		}
+		return batch.DefaultBranch, fmt.Errorf("%s is a Reader here, and only a Person whose %s claim holds %s may "+
+			"make Changes.", called(p), o.Writers.Claim, values)
+	}
+	k, err := batch.KeyFor(p.Email)
+	if err != nil {
+		return batch.DefaultBranch, fmt.Errorf("%s's %s, so there is no Batch for their Changes to land on.", called(p),
+			err)
+	}
+	return k, nil
+}
+
+// open is the request that reads the view k keys. Without a Batch repository it reads Root.
+func (o Options) open(k batch.Key) (request, error) {
 	if o.Batches == nil {
+		return request{root: o.Root}, nil
+	}
+	v, err := o.Batches.View(k)
+	if err != nil {
+		return request{}, err
+	}
+	return request{root: v.Root(), view: v}, nil
+}
+
+// reading holds off every Change and Refresh of the view until release is called, so a read never sees it
+// mid-change; without a Batch repository nothing changes the clone and it holds nothing off.
+func (q request) reading() (release func()) {
+	if q.view == nil {
 		return func() {}
 	}
-	return o.Batches.Reading()
+	return q.view.Reading()
 }
 
 // branch is the branch checked out at root, read afresh on each call, or empty when root has none.

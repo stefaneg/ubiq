@@ -15,7 +15,8 @@
 // there is any. mcp serves lookup, check, health and whoami as Model Context Protocol tools on stdin and stdout,
 // reading the glossary afresh on every call; whoami is the working tree's git identity with role Maintainer. serve
 // runs the Server: the page at / and the same tools over HTTP at /mcp, with the write tools beside them, every
-// request on behalf of a Person, every write a commit in the open Batch of a clone of origin; see docs/server.md. Every command exits 2 on a usage or read error.
+// request on behalf of a Person, every Change a commit on the Writer's own Batch in a clone of origin; see
+// docs/server.md. Every command exits 2 on a usage or read error.
 package main
 
 import (
@@ -159,7 +160,7 @@ func runMCP(args []string, stdin io.Reader, stdout, status io.Writer) error {
 		return err
 	}
 	t := &mcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{stdout}}
-	return mcpserver.New(abs, version(), person.Git(abs), "").Run(context.Background(), t)
+	return mcpserver.New(abs, version(), person.Git(abs), "", "").Run(context.Background(), t)
 }
 
 type nopWriteCloser struct{ io.Writer }

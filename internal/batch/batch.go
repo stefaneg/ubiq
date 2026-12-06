@@ -1,6 +1,7 @@
-// Package batch is the Batch repository: the clone of origin the Server owns, and the open Batch every Change lands
-// in. It shells out to the host's git, treats the clone as a cache of origin, and serialises Changes with one lock
-// that reads share; see docs/server.md and docs/adr/0005-changes-land-in-a-numbered-batch-branch.md.
+// Package batch is the Batch repository: the clone of origin the Server owns, and the views it serves by key, one on
+// the default branch and one on each Person's Batch, where that Person's Changes land. It shells out to the host's
+// git, treats the clone as a cache of origin, and gives each view its own git worktree and lock, which serialises
+// Changes and that reads share; see docs/server.md and docs/adr/0010-each-persons-changes-land-on-their-own-batch.md.
 package batch
 
 import (
@@ -8,18 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/stefaneg/ubiq/internal/prose"
 )
 
-// prefix names every Batch: ubiq/<n>.
+// prefix names every Batch: ubiq/<email>.
 const prefix = "ubiq/"
 
 // Identity is a git identity: a Person's, as a Change's author, or the Server's, as its committer.
@@ -28,15 +29,65 @@ type Identity struct {
 	Email string
 }
 
-// Repository is the clone at a root, kept as a cache of origin.
+// Repository is the clone at a root, kept as a cache of origin, and the views it serves by key.
 type Repository struct {
 	root      string
 	committer Identity
 
 	log io.Writer
 
+	shared sync.Mutex // one git operation at a time that writes the clone's shared refs or worktree list
+	mu     sync.Mutex // guards views
+	views  map[Key]*View
+}
+
+// Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the default branch
+// merged in.
+type Key string
+
+// DefaultBranch is the key of the view on the default branch alone, the clone's own working tree. No Change lands
+// there.
+const DefaultBranch Key = ""
+
+// KeyFor is the key of the Batch of the Person whose email is email, ubiq/<email>: the email lowercased and otherwise
+// as it is, so that two emails never share a Batch. The error says why the Person has no Batch, as the end of a
+// sentence about them: their identity carries no email, the email holds a character other than a letter, a digit, or
+// one of . @ + _ and -, or git refuses the name it makes as a branch name.
+func KeyFor(email string) (Key, error) {
+	if email == "" {
+		return DefaultBranch, errors.New("identity carries no email")
+	}
+	for _, r := range email {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(".@+_-", r) {
+			return DefaultBranch, fmt.Errorf("email %s holds a character other than a letter, a digit, or one of "+
+				". @ + _ and -", email)
+		}
+	}
+	k := Key(prefix + strings.ToLower(email))
+	if err := exec.Command("git", "check-ref-format", "refs/heads/"+string(k)).Run(); err != nil {
+		return DefaultBranch, fmt.Errorf("email %s makes %s, which git refuses as a branch name", email, string(k))
+	}
+	return k, nil
+}
+
+// String names the view k keys in a sentence: the default branch, or the Batch and its branch.
+func (k Key) String() string {
+	if k == DefaultBranch {
+		return "the default branch"
+	}
+	return "the Batch " + string(k)
+}
+
+// View is one git worktree of the clone, kept on what its key names, with its own lock: a Change or Refresh holds
+// its view alone, and reads of other views go on. A fetch or push holds the clone's shared refs too, and a Change or
+// Refresh fetches before it takes the view's lock, so that reads of the view do not wait on another view's push.
+type View struct {
+	repo *Repository
+	key  Key
+	root string
+
 	mu      sync.RWMutex // one Change or Refresh at a time, and no read during one
-	failing string       // why the open Batch last could not be prepared, empty when it could
+	failing string       // why the view last could not be prepared, empty when it could
 }
 
 // Commit is what one Change commits: its subject and the files, relative to the root, it changed.
@@ -47,13 +98,13 @@ type Commit struct {
 
 // Landed is where a Change landed: the Batch and the commit's full id.
 type Landed struct {
-	Batch  string
+	Batch  Key
 	Commit string
 }
 
 // Open clones origin into root when root holds no repository and reuses the clone otherwise, refusing a clone of
-// another origin, then prepares the open Batch so that reads see it. A Batch that cannot be prepared is logged to
-// log and is not fatal: the clone serves as it stands. committer commits every Change.
+// another origin, then prepares the view on the default branch so that reads see it. A view that cannot be prepared is
+// logged to log and is not fatal: the clone serves as it stands. committer commits every Change.
 func Open(root, origin string, committer Identity, log io.Writer) (*Repository, error) {
 	if !strings.Contains(origin, "://") {
 		abs, err := filepath.Abs(origin)
@@ -63,8 +114,9 @@ func Open(root, origin string, committer Identity, log io.Writer) (*Repository, 
 		origin = abs
 	}
 	r := &Repository{root: root, committer: committer, log: log}
+	r.views = map[Key]*View{DefaultBranch: {repo: r, key: DefaultBranch, root: root}}
 	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-		url, err := r.git(nil, "config", "--get", "remote.origin.url")
+		url, err := run(root, nil, "config", "--get", "remote.origin.url")
 		if err != nil || url != origin {
 			return nil, fmt.Errorf("%s is a clone of %q, not of %s; give an empty -root or the clone's own origin",
 				root, url, origin)
@@ -79,181 +131,221 @@ func Open(root, origin string, committer Identity, log io.Writer) (*Repository, 
 	return r, nil
 }
 
-// Refresh prepares the open Batch with no Change, so that reads see what has reached origin since, the default
-// branch's commits included. A Batch that cannot be prepared is logged, once until the reason changes, and the clone
-// serves as it stands.
+// View is the view for key, created and prepared on first use as a git worktree of the clone under its .git
+// directory, or reused from an earlier start. The view on DefaultBranch is the clone's own working tree.
+func (r *Repository) View(key Key) (*View, error) {
+	r.mu.Lock()
+	if v, ok := r.views[key]; ok {
+		r.mu.Unlock()
+		return v, nil
+	}
+	v := &View{repo: r, key: key, root: filepath.Join(r.root, ".git", "views", url.PathEscape(string(key)))}
+	// Nobody reads a view before it is made, so it is locked while it waits for the clone's shared refs.
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r.views[key] = v
+	r.mu.Unlock()
+	if err := r.addWorktree(v.root); err != nil {
+		r.mu.Lock()
+		delete(r.views, key)
+		r.mu.Unlock()
+		return nil, err
+	}
+	err := r.fetch()
+	if err == nil {
+		err = v.update()
+	}
+	v.note(err)
+	return v, nil
+}
+
+// OnOrigin tells whether origin has the branch key names, as the clone last fetched or pushed it. Origin always has
+// the default branch.
+func (r *Repository) OnOrigin(key Key) bool {
+	if key == DefaultBranch {
+		return true
+	}
+	_, err := run(r.root, nil, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+string(key))
+	return err == nil
+}
+
+// addWorktree makes dir a git worktree of the clone, unless it is one already.
+func (r *Repository) addWorktree(dir string) error {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		return nil
+	}
+	r.shared.Lock()
+	defer r.shared.Unlock()
+	if _, err := run(r.root, nil, "worktree", "prune"); err != nil {
+		return err
+	}
+	_, err := run(r.root, nil, "worktree", "add", "--quiet", "--detach", dir)
+	return err
+}
+
+// Refresh fetches origin and brings the view on the default branch up to date with no Change, so that its reads see
+// what has reached the default branch since, and every read sees which Batches origin has. A Person's Batch is brought
+// up to date on first use and before each Change. A view that cannot be brought up to date is logged, once until the
+// reason changes, and serves as it stands.
 func (r *Repository) Refresh() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, err := r.prepare()
-	r.note(err)
+	v := r.views[DefaultBranch]
+	r.mu.Unlock()
+	v.Refresh()
 }
 
-// Reading holds off every Change and Refresh until release is called, so that a read of the clone sees the open
-// Batch whole: never a merge in conflict, a file a Change has written but not committed or pushed, or a checkout half
-// switched.
-func (r *Repository) Reading() (release func()) {
-	r.mu.RLock()
-	return r.mu.RUnlock
+// fetch fetches origin into the clone, holding its shared refs.
+func (r *Repository) fetch() error {
+	r.shared.Lock()
+	defer r.shared.Unlock()
+	_, err := run(r.root, nil, "fetch", "--quiet", "--prune", "origin")
+	return err
 }
 
-// note logs why the open Batch could not be prepared, unless it logged the same reason last time.
-func (r *Repository) note(err error) {
+// Root is the directory the view's files are checked out in.
+func (v *View) Root() string { return v.root }
+
+// Refresh fetches origin and brings the view up to date with no Change; see Repository.Refresh.
+func (v *View) Refresh() {
+	err := v.repo.fetch()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err == nil {
+		err = v.update()
+	}
+	v.note(err)
+}
+
+// Reading holds off every Change and Refresh of the view until release is called, so that a read of the view sees
+// it whole: never a merge in conflict, a file a Change has written but not committed or pushed, or a checkout half
+// switched. Changes to other views go on.
+func (v *View) Reading() (release func()) {
+	v.mu.RLock()
+	return v.mu.RUnlock
+}
+
+// note logs why the view could not be prepared, unless it logged the same reason last time.
+func (v *View) note(err error) {
 	reason := ""
 	if err != nil {
 		reason = err.Error()
 	}
-	if reason != "" && reason != r.failing {
-		fmt.Fprintf(r.log, "prepare the open Batch: %s\n", reason)
+	if reason != "" && reason != v.failing {
+		fmt.Fprintf(v.repo.log, "prepare %s: %s\n", v.key, reason)
 	}
-	r.failing = reason
+	v.failing = reason
 }
 
-// Change lands one Change in the open Batch: it fetches origin and checks the open Batch out with the default branch
-// merged in, runs apply on the clone, and commits what apply changed, authored by author and committed by the Server,
-// then pushes. When origin refuses the push because the Batch moved, it fetches and runs apply once more on the
-// Batch as it now is; when origin refuses that push too, the Change is refused and git's reason logged. When apply
-// fails or the push is refused, nothing lands and the clone is left as the Batch on origin, so reads never show a
-// Change origin does not have.
-func (r *Repository) Change(author Identity, apply func() (Commit, error)) (Landed, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	landed, err := r.land(author, apply)
+// Change lands one Change in the Batch the view is on: it fetches origin and checks the Batch out with the default
+// branch merged in, runs apply on the view, and commits what apply changed, authored by author and committed by the
+// Server, then pushes. When origin refuses the push because the Batch moved, it fetches and runs apply once more on
+// the Batch as it now is; when origin refuses that push too, the Change is refused and git's reason logged. When
+// apply fails or the push is refused, nothing lands and the view is left as the Batch on origin, so reads never show
+// a Change origin does not have. The view on DefaultBranch refuses every Change.
+func (v *View) Change(author Identity, apply func() (Commit, error)) (Landed, error) {
+	if v.key == DefaultBranch {
+		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the default branch.")
+	}
+	landed, err := v.land(author, apply)
 	var rejected *rejectedPush
 	if errors.As(err, &rejected) {
-		landed, err = r.land(author, apply)
+		landed, err = v.land(author, apply)
 	}
 	if errors.As(err, &rejected) {
-		fmt.Fprintf(r.log, "push a Change to the Batch %s: %s\n", rejected.batch, rejected.err)
-		return Landed{}, fmt.Errorf("Origin refused the push to the Batch %s twice, so the Change did not land.", rejected.batch)
+		fmt.Fprintf(v.repo.log, "push a Change to %s: %s\n", v.key, rejected)
+		return Landed{}, fmt.Errorf("Origin refused the push to %s twice, so the Change did not land.", v.key)
 	}
 	return landed, err
 }
 
-// rejectedPush is origin refusing a Change's push to batch.
-type rejectedPush struct {
-	batch string
-	err   error
-}
+// rejectedPush is origin refusing a Change's push to the view's Batch.
+type rejectedPush struct{ err error }
 
 func (e *rejectedPush) Error() string { return e.err.Error() }
 
-// land prepares the open Batch, runs apply and commits and pushes what it changed.
-func (r *Repository) land(author Identity, apply func() (Commit, error)) (Landed, error) {
-	batch, err := r.prepare()
-	r.note(err)
+// land fetches origin, then brings the view up to date, runs apply and commits and pushes what it changed, holding
+// the view.
+func (v *View) land(author Identity, apply func() (Commit, error)) (Landed, error) {
+	err := v.repo.fetch()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err == nil {
+		err = v.update()
+	}
+	v.note(err)
 	if err != nil {
 		return Landed{}, err
 	}
 	c, err := apply()
 	if err != nil {
-		r.discard()
+		v.discard()
 		return Landed{}, err
 	}
-	commit, err := r.commit(author, c)
+	commit, err := v.commit(author, c)
 	if err != nil {
-		r.discard()
+		v.discard()
 		return Landed{}, err
 	}
-	if _, err := r.git(nil, "push", "--quiet", "origin", "HEAD:refs/heads/"+batch); err != nil {
-		_, _ = r.git(nil, "reset", "--quiet", "--hard", "HEAD^")
-		return Landed{}, &rejectedPush{batch: batch, err: err}
+	if err := v.push(); err != nil {
+		_, _ = v.git(nil, "reset", "--quiet", "--hard", "HEAD^")
+		return Landed{}, &rejectedPush{err: err}
 	}
-	return Landed{Batch: batch, Commit: commit}, nil
+	return Landed{Batch: v.key, Commit: commit}, nil
 }
 
-// prepare fetches origin and checks out the open Batch, ubiq/<n> with the highest n on origin, or ubiq/1 from the
-// default branch when origin has none, with the default branch merged in. A Batch that holds no Change and that the
-// default branch has moved past, as one a Maintainer opened by hand, is reset to the default branch and reused
-// instead; one with commits of its own but no Change keeps them and has the default branch merged in. A Batch that
-// holds a Change and then differs from the default branch in nothing a Maintainer has merged, so ubiq/<n+1> opens
-// from the default branch. It returns the Batch's name.
-func (r *Repository) prepare() (string, error) {
-	if _, err := r.git(nil, "fetch", "--quiet", "--prune", "origin"); err != nil {
-		return "", err
-	}
-	main, err := r.defaultBranch()
-	if err != nil {
-		return "", err
-	}
-	refs, err := r.git(nil, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/origin/"+prefix)
-	if err != nil {
-		return "", err
-	}
-	var numbers []int
-	for _, ref := range strings.Fields(refs) {
-		if i, err := strconv.Atoi(strings.TrimPrefix(ref, prefix)); err == nil && i > 0 {
-			numbers = append(numbers, i)
-		}
-	}
-	if len(numbers) == 0 {
-		return r.checkout(prefix+"1", "origin/"+main)
-	}
-	n := slices.Max(numbers)
-	open := prefix + strconv.Itoa(n)
-	held, err := r.holdsChange(n, numbers)
-	if err != nil {
-		return "", err
-	}
-	if !held && r.ancestor("origin/"+open, "origin/"+main) {
-		return r.checkout(open, "origin/"+main)
-	}
-	batch, err := r.checkout(open, "origin/"+open)
-	if err != nil {
-		return "", err
-	}
-	if _, err := r.git(r.committer.env("COMMITTER", "AUTHOR"), "merge", "--quiet", "--no-edit", "origin/"+main); err != nil {
-		files, _ := r.git(nil, "diff", "--name-only", "--diff-filter=U")
-		_, _ = r.git(nil, "merge", "--abort")
-		if files == "" {
-			return "", fmt.Errorf("merge the default branch %s into the Batch %s: %w", main, batch, err)
-		}
-		return "", fmt.Errorf("The Batch %s conflicts with the default branch %s in %s, so Changes are refused until "+
-			"a Maintainer merges %s into %s and pushes.", batch, main, prose.List(strings.Fields(files)), main, batch)
-	}
-	if !held {
-		return batch, nil
-	}
-	same, err := r.sameTree("HEAD", "origin/"+main)
-	if err != nil || !same {
-		return batch, err
-	}
-	return r.checkout(prefix+strconv.Itoa(n+1), "origin/"+main)
+// push pushes the view's Batch to origin, holding the clone's shared refs.
+func (v *View) push() error {
+	v.repo.shared.Lock()
+	defer v.repo.shared.Unlock()
+	_, err := v.git(nil, "push", "--quiet", "origin", "HEAD:refs/heads/"+string(v.key))
+	return err
 }
 
-// ancestor tells whether commit a is b or one of b's ancestors.
-func (r *Repository) ancestor(a, b string) bool {
-	_, err := r.git(nil, "merge-base", "--is-ancestor", a, b)
-	return err == nil
-}
-
-// sameTree tells whether two commits hold the same files.
-func (r *Repository) sameTree(a, b string) (bool, error) {
-	trees, err := r.git(nil, "rev-parse", a+"^{tree}", b+"^{tree}")
+// update checks out what the view's key names, as the clone last fetched it: for DefaultBranch, the default branch as
+// origin has it; for a Person's Batch, that Batch with the default branch merged in.
+func (v *View) update() error {
+	main, err := v.defaultBranch()
 	if err != nil {
-		return false, err
+		return err
 	}
-	ids := strings.Fields(trees)
-	return len(ids) == 2 && ids[0] == ids[1], nil
+	if v.key == DefaultBranch {
+		return v.checkout(main, "origin/"+main)
+	}
+	if err := v.checkoutBatch(main); err != nil {
+		return err
+	}
+	return v.mergeDefault(main)
 }
 
-// holdsChange tells whether the Batch ubiq/<n> on origin has a commit the Server committed that is its own: one no
-// earlier Batch among numbers reaches, as a Batch opened by hand from the default branch after a merge would.
-func (r *Repository) holdsChange(n int, numbers []int) (bool, error) {
-	args := []string{"rev-list", "-n1", "--fixed-strings", "--committer=<" + r.committer.Email + ">",
-		"origin/" + prefix + strconv.Itoa(n), "--not"}
-	for _, i := range numbers {
-		if i < n {
-			args = append(args, "origin/"+prefix+strconv.Itoa(i))
-		}
+// checkoutBatch checks out the view's Batch as origin has it, or from the default branch main when origin has none.
+func (v *View) checkoutBatch(main string) error {
+	start := "origin/" + string(v.key)
+	if _, err := v.git(nil, "rev-parse", "--verify", "--quiet", "refs/remotes/"+start); err != nil {
+		start = "origin/" + main
 	}
-	out, err := r.git(nil, args...)
-	return out != "", err
+	return v.checkout(string(v.key), start)
+}
+
+// mergeDefault merges the default branch main into the view's Batch. A merge in conflict is aborted and refuses,
+// naming the conflicting files.
+func (v *View) mergeDefault(main string) error {
+	_, err := v.git(v.repo.committer.env("COMMITTER", "AUTHOR"), "merge", "--quiet", "--no-edit", "origin/"+main)
+	if err == nil {
+		return nil
+	}
+	files, _ := v.git(nil, "diff", "--name-only", "--diff-filter=U")
+	_, _ = v.git(nil, "merge", "--abort")
+	if files == "" {
+		return fmt.Errorf("merge the default branch %s into %s: %w", main, v.key, err)
+	}
+	return fmt.Errorf("The Batch %s conflicts with the default branch %s in %s, so Changes are refused until a "+
+		"Maintainer merges %s into %s and pushes.", string(v.key), main, prose.List(strings.Fields(files)), main,
+		string(v.key))
 }
 
 // defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it.
-func (r *Repository) defaultBranch() (string, error) {
-	out, err := r.git(nil, "ls-remote", "--symref", "origin", "HEAD")
+func (v *View) defaultBranch() (string, error) {
+	out, err := v.git(nil, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -266,33 +358,31 @@ func (r *Repository) defaultBranch() (string, error) {
 	return "", errors.New("origin's HEAD names no branch")
 }
 
-// checkout puts the clone on branch, reset to start, with nothing else in the working tree.
-func (r *Repository) checkout(branch, start string) (string, error) {
-	if _, err := r.git(nil, "checkout", "--quiet", "--force", "-B", branch, start); err != nil {
-		return "", err
+// checkout puts the view on branch, reset to start, with nothing else in its working tree.
+func (v *View) checkout(branch, start string) error {
+	if _, err := v.git(nil, "checkout", "--quiet", "--force", "-B", branch, start); err != nil {
+		return err
 	}
-	if _, err := r.git(nil, "clean", "--quiet", "--force", "-d"); err != nil {
-		return "", err
-	}
-	return branch, nil
+	_, err := v.git(nil, "clean", "--quiet", "--force", "-d")
+	return err
 }
 
 // commit commits the paths of c as one commit by author and returns its full id.
-func (r *Repository) commit(author Identity, c Commit) (string, error) {
-	if _, err := r.git(nil, append([]string{"add", "--all", "--"}, c.Paths...)...); err != nil {
+func (v *View) commit(author Identity, c Commit) (string, error) {
+	if _, err := v.git(nil, append([]string{"add", "--all", "--"}, c.Paths...)...); err != nil {
 		return "", err
 	}
-	env := append(author.env("AUTHOR"), r.committer.env("COMMITTER")...)
-	if _, err := r.git(env, "commit", "--quiet", "--no-verify", "-m", c.Subject); err != nil {
+	env := append(author.env("AUTHOR"), v.repo.committer.env("COMMITTER")...)
+	if _, err := v.git(env, "commit", "--quiet", "--no-verify", "-m", c.Subject); err != nil {
 		return "", err
 	}
-	return r.git(nil, "rev-parse", "HEAD")
+	return v.git(nil, "rev-parse", "HEAD")
 }
 
-// discard drops whatever the working tree holds beyond the commit checked out.
-func (r *Repository) discard() {
-	_, _ = r.git(nil, "reset", "--quiet", "--hard")
-	_, _ = r.git(nil, "clean", "--quiet", "--force", "-d")
+// discard drops whatever the view's working tree holds beyond the commit checked out.
+func (v *View) discard() {
+	_, _ = v.git(nil, "reset", "--quiet", "--hard")
+	_, _ = v.git(nil, "clean", "--quiet", "--force", "-d")
 }
 
 // env is the git environment variables that make id the given roles, AUTHOR or COMMITTER.
@@ -304,9 +394,9 @@ func (id Identity) env(roles ...string) []string {
 	return env
 }
 
-// git runs git in the clone with env added to the process's environment.
-func (r *Repository) git(env []string, args ...string) (string, error) {
-	return run(r.root, env, args...)
+// git runs git in the view's worktree with env added to the process's environment.
+func (v *View) git(env []string, args ...string) (string, error) {
+	return run(v.root, env, args...)
 }
 
 // run runs the host's git in dir and returns its trimmed output. git never prompts: a missing credential is an

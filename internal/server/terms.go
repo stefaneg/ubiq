@@ -7,21 +7,20 @@ import (
 
 	"github.com/stefaneg/ubiq/internal/glossary"
 	"github.com/stefaneg/ubiq/internal/layout"
-	"github.com/stefaneg/ubiq/internal/person"
 )
 
-// define lands in as a new Term in the open Batch and answers the Term as it now reads, the commit, the Batch and the
-// Findings the Change introduced.
-func (o Options) define(p person.Person, in defineInput) (string, error) {
+// define lands in as a new Term on the Writer's Batch and answers the Term as it now reads, the commit, the Batch and
+// the Findings the Change introduced.
+func (o Options) define(a author, in defineInput) (string, error) {
 	t := in.term()
 	t.Name = strings.TrimSpace(t.Name)
-	l, err := o.land(p, "define_term", t.Valid(), func(before *glossary.Model) (change, error) {
+	l, err := o.land(a, "define_term", t.Valid(), func(root string, before *glossary.Model) (change, error) {
 		c, err := contextNamed(before, in.Context)
 		if err != nil {
 			return change{}, err
 		}
 		t.Context = c.Key
-		text, err := o.read(c.Path)
+		text, err := read(root, c.Path)
 		if err != nil {
 			return change{}, err
 		}
@@ -37,19 +36,19 @@ func (o Options) define(p person.Person, in defineInput) (string, error) {
 	return l.answer("Defined "+t.Name, l.lookedUp(t.Context, t.Name)), nil
 }
 
-// revise lands in in the open Batch: the Term's definition and Avoided Words replaced, moved to the Cluster named and
-// renamed, with every Reference to it rewritten. It answers the Term as it now reads, the commit, the Batch and the
-// Findings the Change introduced.
-func (o Options) revise(p person.Person, in reviseInput) (string, error) {
+// revise lands in on the Writer's Batch: the Term's definition and Avoided Words replaced, moved to the Cluster named
+// and renamed, with every Reference to it rewritten. It answers the Term as it now reads, the commit, the Batch and
+// the Findings the Change introduced.
+func (o Options) revise(a author, in reviseInput) (string, error) {
 	t := in.term()
 	var old, name string
-	l, err := o.land(p, "revise_term", t.Valid(), func(before *glossary.Model) (change, error) {
+	l, err := o.land(a, "revise_term", t.Valid(), func(root string, before *glossary.Model) (change, error) {
 		c, err := contextNamed(before, in.Context)
 		if err != nil {
 			return change{}, err
 		}
 		t.Context = c.Key
-		text, err := o.read(c.Path)
+		text, err := read(root, c.Path)
 		if err != nil {
 			return change{}, err
 		}
@@ -62,7 +61,7 @@ func (o Options) revise(p person.Person, in reviseInput) (string, error) {
 		files := map[string]string{c.Path: out}
 		if n := strings.TrimSpace(in.NewName); n != "" && n != old {
 			name = n
-			if err := o.renameElsewhere(files, before, c, old, n); err != nil {
+			if err := renameElsewhere(root, files, before, c, old, n); err != nil {
 				return change{}, err
 			}
 		}
@@ -78,16 +77,16 @@ func (o Options) revise(p person.Person, in reviseInput) (string, error) {
 	return l.answer(did, l.lookedUp(t.Context, name)), nil
 }
 
-// remove lands the removal of the Term in names in the open Batch, and answers the commit, the Batch and the Findings
-// the Change introduced, among them each Unresolved Phrase the removal left.
-func (o Options) remove(p person.Person, in removeInput) (string, error) {
+// remove lands the removal of the Term in names on the Writer's Batch, and answers the commit, the Batch and the
+// Findings the Change introduced, among them each Unresolved Phrase the removal left.
+func (o Options) remove(a author, in removeInput) (string, error) {
 	var name string
-	l, err := o.land(p, "remove_term", layout.ValidName(in.Name), func(before *glossary.Model) (change, error) {
+	l, err := o.land(a, "remove_term", layout.ValidName(in.Name), func(root string, before *glossary.Model) (change, error) {
 		c, err := contextNamed(before, in.Context)
 		if err != nil {
 			return change{}, err
 		}
-		text, err := o.read(c.Path)
+		text, err := read(root, c.Path)
 		if err != nil {
 			return change{}, err
 		}
@@ -104,9 +103,10 @@ func (o Options) remove(p person.Person, in removeInput) (string, error) {
 	return l.answer("Removed "+name, ""), nil
 }
 
-// renameElsewhere adds to files every other Glossary and the Context Map with the References to the Term old of c
-// renamed to name, where any changed.
-func (o Options) renameElsewhere(files map[string]string, before *glossary.Model, c glossary.Context, old, name string) error {
+// renameElsewhere adds to files every other Glossary and the Context Map under root with the References to the Term
+// old of c renamed to name, where any changed.
+func renameElsewhere(root string, files map[string]string, before *glossary.Model, c glossary.Context, old, name string,
+) error {
 	others := map[string]string{glossary.MapFile: ""}
 	for _, x := range before.Contexts {
 		if x.Key != c.Key {
@@ -114,7 +114,7 @@ func (o Options) renameElsewhere(files map[string]string, before *glossary.Model
 		}
 	}
 	for path, key := range others {
-		text, err := o.read(path)
+		text, err := read(root, path)
 		if errors.Is(err, fs.ErrNotExist) && path == glossary.MapFile {
 			continue
 		}

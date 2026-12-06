@@ -154,7 +154,7 @@ One accepted write to the **Domain Model** that an **Agent** makes for a **Perso
 _Avoid_: edit, write, revision, update
 
 **Batch**:
-The sequence of **Changes** gathered on one numbered branch, awaiting a **Maintainer**'s merge into the default
+One **Person**'s **Changes** on that **Person**'s own branch, awaiting a **Maintainer**'s merge into the default
 branch.
 _Avoid_: round, change set, pending changes
 
@@ -163,11 +163,17 @@ A **Person** who commits to the default branch directly, and so is the one who m
 repository, not ubiq, decides who that is.
 _Avoid_: admin, owner, reviewer
 
+**View**:
+What one **Person** reads through the **Server**: the default branch, with that **Person**'s own **Batch** on top
+once it exists.
+_Avoid_: snapshot, read branch
+
 ## Relationships
 
 - A **Lookup** of a **Term** gives its **References** both ways, its **Co-mentions**, and the **Statements** that
   mention it.
 - The **Statements** under one heading that mention a name and name both **Contexts** that define it, typically
   **Context Relationships**, keep it from being an **Unmapped Name**.
-- A **Server** reads and changes the open **Batch**, so a **Lookup** through it sees every **Change** before a
-  **Maintainer** has merged it.
+- A **Server** shows each **Person** their **View**: a **Writer**'s has their own **Batch** on top, so their
+  **Lookup** sees their own **Changes** before a **Maintainer** has merged them; a **Reader**'s is the default branch
+  alone, as is a **Writer**'s before their first **Change**.
