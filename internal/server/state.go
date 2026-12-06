@@ -9,18 +9,10 @@ import (
 
 	"github.com/stefaneg/ubiq/internal/batch"
 	"github.com/stefaneg/ubiq/internal/person"
-	"github.com/stefaneg/ubiq/internal/prose"
 )
 
 // conflictNotice ends every tool result while the caller's Batch conflicts with the Default Branch.
 const conflictNotice = "Your Batch conflicts with the Default Branch; you read it without the latest Default Branch."
-
-// conflictHover is the hover text of the yellow dot on the page's Batch badge while the Batch conflicts with the
-// Default Branch in files.
-func conflictHover(files []string) string {
-	return "Your Batch conflicts with the Default Branch in " + prose.List(files) + "; you're reading it without " +
-		"the latest Default Branch. A Maintainer resolves the conflict when merging."
-}
 
 // reportingBatch is the middleware that tells p of their Batch's state in every tool result: whoami gains a line
 // with the Batch's state, and every result ends with conflictNotice while the Batch conflicts. A Reader, and a Writer
@@ -36,18 +28,18 @@ func (o Options) reportingBatch(p person.Person) mcp.Middleware {
 				return res, err
 			}
 			k, state, known := o.stateOf(p)
-			if !known || state.Standing == batch.NoBatch {
+			if !known || state.None() {
 				return res, err
 			}
 			var add strings.Builder
 			if call.Params.Name == "whoami" {
-				line := standing(state)
-				if state.Standing == batch.OpenBatch {
+				line := state.String()
+				if state.Open() {
 					line += o.changingOf(p)
 				}
 				fmt.Fprintf(&add, "batch: %s, %s\n", string(k), line)
 			}
-			if state.Standing == batch.ConflictingBatch {
+			if state.Conflicting() {
 				fmt.Fprintf(&add, "\n%s\n", conflictNotice)
 			}
 			if add.Len() > 0 {
@@ -87,14 +79,6 @@ func (o Options) changingOf(p person.Person) string {
 		return ""
 	}
 	return ", " + changing(b.Diff)
-}
-
-// standing is how whoami words a Batch's state.
-func standing(s batch.State) string {
-	if s.Standing == batch.ConflictingBatch {
-		return "in conflict with the Default Branch in " + prose.List(s.Files)
-	}
-	return "open"
 }
 
 // appendText adds text to the end of the result's last text, on a line of its own.

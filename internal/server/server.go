@@ -122,8 +122,8 @@ func (o Options) servePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if b != nil {
 		shown = &page.Batch{Name: string(b.Key), OnDefault: r.URL.Query().Get("on") == "default", Diff: b.Diff}
-		if b.State.Standing == batch.ConflictingBatch {
-			shown.Conflict = conflictHover(b.State.Files)
+		if b.State.Conflicting() {
+			shown.Conflict = b.State.ConflictNote()
 		}
 		if shown.OnDefault {
 			k = batch.DefaultBranch

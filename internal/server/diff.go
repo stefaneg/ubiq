@@ -39,14 +39,14 @@ func (o Options) diffOf(p person.Person) (*batchDiff, error) {
 		return nil, nil
 	}
 	state, err := o.Batches.State(k)
-	if err != nil || state.Standing == batch.NoBatch {
+	if err != nil || state.None() {
 		return nil, err
 	}
-	before, err := glossary.LoadTree(o.Batches.Root(), state.Base)
+	before, err := glossary.LoadTree(o.Batches.Root(), string(state.Base))
 	if err != nil {
 		return nil, err
 	}
-	after, err := glossary.LoadTree(o.Batches.Root(), state.Head)
+	after, err := glossary.LoadTree(o.Batches.Root(), string(state.Head))
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +85,9 @@ func (o Options) addBatchTool(s *mcp.Server) {
 				fmt.Fprintf(&out, "No Batch: %s is a Reader, who makes no Changes.\n", called(p))
 			case b == nil:
 				fmt.Fprintf(&out, "No Batch: %s has no Changes that the Default Branch lacks.\n", called(p))
-			case b.State.Standing == batch.ConflictingBatch:
+			case b.State.Conflicting():
 				fmt.Fprintf(&out, "The Batch %s, %s. This is how it differs from the point it last took in the "+
-					"Default Branch, so it holds only your own Changes.\n", string(b.Key), standing(b.State))
+					"Default Branch, so it holds only your own Changes.\n", string(b.Key), b.State)
 			default:
 				fmt.Fprintf(&out, "The Batch %s, open. This is how merging it would change the Default Branch.\n",
 					string(b.Key))
