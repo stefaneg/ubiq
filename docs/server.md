@@ -186,7 +186,7 @@ Before every Change the Server fetches origin and prepares the Writer's Batch:
   origin does not have.
 
 Refresh keeps its meaning, now per view: fetch origin, then bring each view up to date. The Server refreshes at
-startup and before every Change; a conflict found at startup is logged and is not fatal.
+startup, every half minute and before every Change; a conflict found at startup is logged and is not fatal.
 
 **Merging.** A Maintainer merges a Batch into the default branch by hand, opening a pull request or merge request if
 the repository wants one, by fast-forward, merge commit, squash or rebase: the repository's merge policy decides, not
