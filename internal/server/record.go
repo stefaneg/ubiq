@@ -9,8 +9,8 @@ import (
 	"github.com/stefaneg/ubiq/internal/layout"
 )
 
-// record lands a new ADR in the repository's own ADR directory, never a Context's, on the Writer's Batch, and answers its
-// path, the ADR as it now reads, the commit, the Batch and the Findings the Change introduced.
+// record lands a new ADR in the repository's own ADR directory, never a Context's, on the Writer's Batch, and answers
+// its path, the ADR as it now reads, the commit, the Batch and the Findings the Change introduced.
 func (o Options) record(a author, in recordInput) (string, error) {
 	var file, body string
 	l, err := o.land(a, "record_adr", layout.ValidADR(in.Title, in.Text), func(root string, _ *glossary.Model) (change, error) {

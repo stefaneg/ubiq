@@ -26,7 +26,7 @@ type Options struct {
 	Version string          // ubiq's version, told to MCP clients
 	People  person.Resolver // who each request is on behalf of
 	Writers person.WriterRule
-	Batches *batch.Repository // the views reads and Changes go through; a Server without one refuses every write
+	Batches *batch.Repository // the views reads and Changes go through; a Server without one refuses every Change
 	Log     io.Writer         // one line per request and per Change
 }
 

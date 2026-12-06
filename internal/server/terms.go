@@ -9,8 +9,8 @@ import (
 	"github.com/stefaneg/ubiq/internal/layout"
 )
 
-// define lands in as a new Term on the Writer's Batch and answers the Term as it now reads, the commit, the Batch and the
-// Findings the Change introduced.
+// define lands in as a new Term on the Writer's Batch and answers the Term as it now reads, the commit, the Batch and
+// the Findings the Change introduced.
 func (o Options) define(a author, in defineInput) (string, error) {
 	t := in.term()
 	t.Name = strings.TrimSpace(t.Name)
@@ -36,9 +36,9 @@ func (o Options) define(a author, in defineInput) (string, error) {
 	return l.answer("Defined "+t.Name, l.lookedUp(t.Context, t.Name)), nil
 }
 
-// revise lands in on the Writer's Batch: the Term's definition and Avoided Words replaced, moved to the Cluster named and
-// renamed, with every Reference to it rewritten. It answers the Term as it now reads, the commit, the Batch and the
-// Findings the Change introduced.
+// revise lands in on the Writer's Batch: the Term's definition and Avoided Words replaced, moved to the Cluster named
+// and renamed, with every Reference to it rewritten. It answers the Term as it now reads, the commit, the Batch and
+// the Findings the Change introduced.
 func (o Options) revise(a author, in reviseInput) (string, error) {
 	t := in.term()
 	var old, name string
@@ -77,8 +77,8 @@ func (o Options) revise(a author, in reviseInput) (string, error) {
 	return l.answer(did, l.lookedUp(t.Context, name)), nil
 }
 
-// remove lands the removal of the Term in names on the Writer's Batch, and answers the commit, the Batch and the Findings
-// the Change introduced, among them each Unresolved Phrase the removal left.
+// remove lands the removal of the Term in names on the Writer's Batch, and answers the commit, the Batch and the
+// Findings the Change introduced, among them each Unresolved Phrase the removal left.
 func (o Options) remove(a author, in removeInput) (string, error) {
 	var name string
 	l, err := o.land(a, "remove_term", layout.ValidName(in.Name), func(root string, before *glossary.Model) (change, error) {
