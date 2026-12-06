@@ -200,14 +200,15 @@ func TestAPushRejectedTwiceIsRefusedAndReadsNeverShowTheChange(t *testing.T) {
 func TestReadsWaitForAChangeInProgressAndThenSeeIt(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	url, root, _ := serveOrigin(t, origin, ada)
-	// The Server's pre-push hook holds the Change between its commit and its push until the test releases it.
+	cs := connect(t, url)
+	define(t, cs, "Registry", "A server.")
+	// The Server's pre-push hook holds the next Change between its commit and its push until the test releases it.
 	dir := t.TempDir()
 	pushing, release := filepath.Join(dir, "pushing"), filepath.Join(dir, "release")
 	glossarytest.WriteTree(t, root, map[string]string{".git/hooks/pre-push": "#!/bin/sh\n" +
 		"touch '" + pushing + "'\n" +
 		"while [ ! -e '" + release + "' ]; do sleep 0.02; done\n"})
 	require.NoError(t, os.Chmod(filepath.Join(root, ".git/hooks/pre-push"), 0o755))
-	cs := connect(t, url)
 
 	defined := make(chan string, 1)
 	go func() {

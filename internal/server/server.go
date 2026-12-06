@@ -41,7 +41,7 @@ func New(o Options) http.Handler {
 			release := q.reading()
 			b := branch(q.root)
 			release()
-			s := mcpserver.New(q.root, o.Version, o.People, b)
+			s := mcpserver.New(q.root, o.Version, o.People, b, string(q.unmade))
 			writes := o.addWriteTools(s)
 			s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 				return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -75,8 +75,9 @@ type requestKey struct{}
 
 // request is what one request on behalf of a Person reads: the directory, and the view it is.
 type request struct {
-	root string
-	view *batch.View // nil without a Batch repository
+	root   string
+	view   *batch.View // nil without a Batch repository
+	unmade batch.Key   // the Writer's Batch, when origin does not have it yet; DefaultBranch otherwise
 }
 
 // viewing serves next with the request the request's Person makes, opening the view their key picks, in the
@@ -85,8 +86,9 @@ type request struct {
 func (o Options) viewing(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.Context().Value(personKey{}).(person.Person)
-		k := o.viewKey(p)
+		k, unmade := o.viewKey(p)
 		q, err := o.open(k)
+		q.unmade = unmade
 		if err != nil {
 			fmt.Fprintf(o.Log, "open %s for %s: %s\n", k, label(p), err)
 			http.Error(w, "The Server could not open "+k.String()+" to read, so it refuses the request; its log "+
@@ -119,14 +121,17 @@ func servePage(w http.ResponseWriter, r *http.Request) {
 }
 
 // viewKey is the key of the view a request on behalf of p reads, one rule for the page and every MCP tool: a Writer's
-// own Batch, the default branch with their unmerged Changes on top, or the default branch alone for anyone without a
-// Batch.
-func (o Options) viewKey(p person.Person) batch.Key {
+// own Batch, the default branch with their unmerged Changes on top, once origin has it; otherwise the default branch
+// alone, and unmade is the Writer's Batch, which their first Change makes.
+func (o Options) viewKey(p person.Person) (k, unmade batch.Key) {
 	k, err := o.batchOf(p)
-	if err != nil {
-		return batch.DefaultBranch
+	switch {
+	case err != nil || o.Batches == nil:
+		return batch.DefaultBranch, batch.DefaultBranch
+	case !o.Batches.OnOrigin(k):
+		return batch.DefaultBranch, k
 	}
-	return k
+	return k, batch.DefaultBranch
 }
 
 // batchOf is the Batch p's Changes land on, or why p has none: p is a Reader, or p's email names no Batch.

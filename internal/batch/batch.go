@@ -159,6 +159,16 @@ func (r *Repository) View(key Key) (*View, error) {
 	return v, nil
 }
 
+// OnOrigin tells whether origin has the branch key names, as the clone last fetched or pushed it. Origin always has
+// the default branch.
+func (r *Repository) OnOrigin(key Key) bool {
+	if key == DefaultBranch {
+		return true
+	}
+	_, err := run(r.root, nil, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+string(key))
+	return err == nil
+}
+
 // addWorktree makes dir a git worktree of the clone, unless it is one already.
 func (r *Repository) addWorktree(dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {

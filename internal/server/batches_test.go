@@ -219,9 +219,39 @@ func TestReadsOfAWritersBatchDoNotWaitOnAnotherWritersPush(t *testing.T) {
 
 func TestTheInstructionsNameTheBranchTheCallerReads(t *testing.T) {
 	url, _, _ := serveOrigin(t, glossarytest.Origin(t, glossarytest.Root(t)), everyone)
+	define(t, connectVia(t, url, onBehalfOf("ada")), "Digest", "A content hash.")
 	assert.Contains(t, connectVia(t, url, onBehalfOf("ada")).InitializeResult().Instructions, "branch "+adas+" ")
 	assert.Contains(t, connectVia(t, url, onBehalfOf("bob")).InitializeResult().Instructions, "branch main ")
 	assert.Contains(t, connectVia(t, url, onBehalfOf("")).InitializeResult().Instructions, "branch main ")
+}
+
+const firstChange = " Your Batch, the branch " + adas + ", is made on your first Change, and this server reads it from then on."
+
+func TestAWriterWithNoBatchReadsTheDefaultBranchUntilTheirFirstChange(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	url, _, _ := serveOrigin(t, origin, ada)
+	instructions := connect(t, url).InitializeResult().Instructions
+	assert.Contains(t, instructions, "branch main ")
+	assert.Contains(t, instructions, firstChange)
+
+	define(t, connect(t, url), "Digest", "A content hash.")
+	instructions = connect(t, url).InitializeResult().Instructions
+	assert.Contains(t, instructions, "branch "+adas+" ")
+	assert.NotContains(t, instructions, firstChange)
+}
+
+func TestAWriterWhoseBatchAMaintainerDeletedReadsTheDefaultBranchAfterARefresh(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	url, repo, _ := serveRepository(t, origin, ada)
+	define(t, connect(t, url), "Digest", "A content hash.")
+	glossarytest.Git(t, maintainer(t, origin), "push", "--quiet", "origin", "--delete", adas)
+
+	repo.Refresh()
+
+	cs := connect(t, url)
+	assert.Contains(t, cs.InitializeResult().Instructions, "branch main ")
+	assert.Contains(t, cs.InitializeResult().Instructions, firstChange)
+	assert.NotContains(t, lookedUp(t, cs, "Digest"), "A content hash.")
 }
 
 // mergeStyles merge a Batch into the default branch on origin the ways a Maintainer may.
@@ -391,18 +421,18 @@ func TestAConflictFoundWhenAServerFirstReadsTheBatchIsLoggedAndReadsKeepAnswerin
 
 // serveRepository stands the Server up over a clone of origin, as serveOrigin does, and returns its URL, its Batch
 // repository and what it logs.
-func serveRepository(t *testing.T, origin string) (string, *batch.Repository, *logBuffer) {
+func serveRepository(t *testing.T, origin string, r person.Resolver) (string, *batch.Repository, *logBuffer) {
 	t.Helper()
 	log := &logBuffer{}
 	root := filepath.Join(t.TempDir(), "clone")
 	repo, err := batch.Open(root, origin, bot, log)
 	require.NoError(t, err)
-	return serveWith(t, Options{Root: root, People: ada, Writers: writers, Batches: repo}, log), repo, log
+	return serveWith(t, Options{Root: root, People: r, Writers: writers, Batches: repo}, log), repo, log
 }
 
 func TestDevelopersCommitsOnTheDefaultBranchShowAfterARefreshWithNoChange(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
-	url, repo, _ := serveRepository(t, origin)
+	url, repo, _ := serveRepository(t, origin, ada)
 	cs := connect(t, url)
 	define(t, cs, "Digest", "A content hash.")
 	dir := maintainer(t, origin)
@@ -425,7 +455,7 @@ func TestARefreshLogsAConflictOnceUntilItChanges(t *testing.T) {
 	first, _, _ := serveOrigin(t, origin, ada)
 	conflict(t, connect(t, first), origin)
 
-	url, repo, log := serveRepository(t, origin)
+	url, repo, log := serveRepository(t, origin, ada)
 	get(t, url)
 	repo.Refresh()
 	repo.Refresh()
@@ -479,8 +509,11 @@ func TestAWriterWhoseEmailCannotNameABranchIsRefusedSayingWhy(t *testing.T) {
 }
 
 func TestARequestWhoseViewCannotOpenIsRefusedWithAReason(t *testing.T) {
-	url, root, log := serveOrigin(t, glossarytest.Origin(t, glossarytest.Root(t)), ada)
-	// Where the clone keeps its views is taken by a file, so no view of a Batch can be made.
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	first, _, _ := serveOrigin(t, origin, ada)
+	define(t, connect(t, first), "Digest", "A content hash.")
+	url, root, log := serveOrigin(t, origin, ada)
+	// Where the second Server's clone keeps its views is taken by a file, so no view of Ada's Batch can be made.
 	glossarytest.WriteTree(t, root, map[string]string{".git/views": "in the way"})
 	const reason = "The Server could not open the Batch " + adas + " to read, so it refuses the request; its log holds git's reason.\n"
 

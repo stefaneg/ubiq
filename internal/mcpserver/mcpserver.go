@@ -62,12 +62,17 @@ type checkInput struct {
 
 // New returns a server for the Domain Model under root that learns the calling Person from people. When branch is
 // not empty, the server reads that branch of its own copy of the repository, and its instructions say so, so that
-// clients do not compare its answers with their own checkout.
-func New(root, version string, people person.Resolver, branch string) *mcp.Server {
+// clients do not compare its answers with their own checkout. When unmade is not empty, it is the branch of the
+// caller's Batch, which their first Change makes, and the instructions say so too.
+func New(root, version string, people person.Resolver, branch, unmade string) *mcp.Server {
 	instructions := instructions
 	if branch != "" {
 		instructions += ` This server reads branch ` + branch + ` of its own copy of the repository, not your ` +
 			`checkout, so its answers can differ from the files on your machine.`
+	}
+	if unmade != "" {
+		instructions += ` Your Batch, the branch ` + unmade + `, is made on your first Change, and this server reads ` +
+			`it from then on.`
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "ubiq", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(bool)}
