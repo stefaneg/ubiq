@@ -24,6 +24,15 @@ const batchDescription = `Show how your Batch, your Changes a Maintainer has not
 // unreadDiff is what a Writer is told in place of their Batch's diff when the Server cannot read it.
 const unreadDiff = "The Server could not read how your Batch differs from the Default Branch; its log holds the reason."
 
+// compared is what a Batch's diff compares, given its state, as the batch tool and the page tell it.
+func compared(s batch.State) string {
+	if s.Conflicting() {
+		return "This is how the Batch differs from the point it last took in the Default Branch, so it holds only " +
+			"your own Changes."
+	}
+	return "This is how merging it would change the Default Branch."
+}
+
 // ownBatch is a Writer's Batch and its state.
 type ownBatch struct {
 	Key   batch.Key
@@ -111,16 +120,12 @@ func (o Options) addBatchTool(s *mcp.Server) {
 				fmt.Fprintf(&out, "No Batch: %s is a Reader, who makes no Changes.\n", called(p))
 			case b == nil:
 				fmt.Fprintf(&out, "No Batch: %s has no Changes that the Default Branch lacks.\n", called(p))
-			case b.State.Conflicting():
-				fmt.Fprintf(&out, "The Batch %s, %s. This is how it differs from the point it last took in the "+
-					"Default Branch, so it holds only your own Changes.\n", string(b.Key), b.State)
 			default:
-				fmt.Fprintf(&out, "The Batch %s, open. This is how merging it would change the Default Branch.\n",
-					string(b.Key))
+				fmt.Fprintf(&out, "The Batch %s, %s. %s\n", string(b.Key), b.State, compared(b.State))
 			}
 			if b != nil {
 				if d.Empty() {
-					out.WriteString("\nIt changes nothing in the Domain Model.\n")
+					fmt.Fprintf(&out, "\n%s\n", diff.Unchanged)
 				} else {
 					diff.Write(&out, d)
 				}

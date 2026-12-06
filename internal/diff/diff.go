@@ -14,6 +14,13 @@ import (
 	"github.com/stefaneg/ubiq/internal/health"
 )
 
+const (
+	// Unchanged is what a Batch's Diff that is Empty is told as.
+	Unchanged = "It changes nothing in the Domain Model."
+	// NoFindings is what a Batch's Diff with no Findings tells of them.
+	NoFindings = "The Batch introduces no Findings."
+)
+
 // Diff is what after changes in before. Each list is sorted for reading: Terms by Context and name, ADRs by path,
 // Statements as after has them, then those removed.
 type Diff struct {
@@ -195,7 +202,7 @@ func Write(w io.Writer, d Diff) {
 		}
 	}
 	if len(d.Findings) == 0 {
-		fmt.Fprintf(w, "\nThe Batch introduces no Findings.\n")
+		fmt.Fprintf(w, "\n%s\n", NoFindings)
 		return
 	}
 	fmt.Fprintf(w, "\nFindings the Batch introduces:\n")

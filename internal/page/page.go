@@ -24,13 +24,16 @@ type shown struct {
 
 // Batch is what the page shows of the Batch of the Writer it is served to, who has one: its name, whether the page
 // reads the Default Branch alone rather than the Writer's own View, which the page's toggle switches, the hover text
-// of the badge's yellow dot while the Batch conflicts, and the Batch's diff, which the badge opens.
+// of the badge's yellow dot while the Batch conflicts, and the Batch's diff, which the badge opens. The Server words
+// every sentence the diff shows, as the batch tool does, so the page and the tool say the same.
 type Batch struct {
-	Name      string     `json:"name"`
-	OnDefault bool       `json:"onDefault"`
-	Conflict  string     `json:"conflict,omitempty"` // empty unless the Batch conflicts with the Default Branch
-	Diff      *diff.Diff `json:"diff"`               // nil when it could not be read
-	Note      string     `json:"note,omitempty"`     // shown in place of the diff
+	Name       string     `json:"name"`
+	OnDefault  bool       `json:"onDefault"`
+	Conflict   string     `json:"conflict,omitempty"`   // empty unless the Batch conflicts with the Default Branch
+	Compared   string     `json:"compared"`             // what the diff compares
+	Diff       *diff.Diff `json:"diff"`                 // nil when it could not be read
+	Note       string     `json:"note,omitempty"`       // in place of the diff: it could not be read, or is empty
+	NoFindings string     `json:"noFindings,omitempty"` // shown in place of the diff's Findings when it has none
 }
 
 // Render embeds the model and its health findings as JSON in the page template.

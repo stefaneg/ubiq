@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/stefaneg/ubiq/internal/batch"
+	"github.com/stefaneg/ubiq/internal/diff"
 	"github.com/stefaneg/ubiq/internal/glossary"
 	"github.com/stefaneg/ubiq/internal/mcpserver"
 	"github.com/stefaneg/ubiq/internal/page"
@@ -119,9 +120,14 @@ func (o Options) servePage(w http.ResponseWriter, r *http.Request) {
 	var shown *page.Batch
 	if b := o.loggedOwnBatchOf(p); b != nil {
 		shown = &page.Batch{Name: string(b.Key), OnDefault: r.URL.Query().Get("on") == "default",
-			Conflict: b.State.ConflictNote(), Diff: o.loggedDiffOf(p, b)}
-		if shown.Diff == nil {
+			Conflict: b.State.ConflictNote(), Compared: compared(b.State), Diff: o.loggedDiffOf(p, b)}
+		switch {
+		case shown.Diff == nil:
 			shown.Note = unreadDiff
+		case shown.Diff.Empty():
+			shown.Note = diff.Unchanged
+		default:
+			shown.NoFindings = diff.NoFindings
 		}
 		if shown.OnDefault {
 			k = batch.DefaultBranch
