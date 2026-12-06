@@ -199,7 +199,7 @@ func (o Options) land(a author, tool string, valid error, run func(root string, 
 		if l.after, err = glossary.Load(root); err != nil {
 			return batch.Commit{}, fmt.Errorf("The Domain Model would no longer read after the Change %q: %s.", c.subject, err)
 		}
-		l.introduced = newFindings(health.Check(before), health.Check(l.after))
+		l.introduced = health.Introduced(health.Check(before), health.Check(l.after))
 		return batch.Commit{Subject: c.subject, Paths: paths}, nil
 	})
 	if err != nil {
@@ -255,30 +255,6 @@ func contextNamed(model *glossary.Model, named string) (glossary.Context, error)
 		return glossary.Context{}, fmt.Errorf("name the Context, since this repository has %s", prose.List(names))
 	}
 	return glossary.Context{}, fmt.Errorf("no Context %s; this repository has %s", named, prose.List(names))
-}
-
-// newFindings is the Findings in after that before did not have. Lines move, so a Term's Finding is matched by rule
-// and Term id, and an Unresolved Phrase by phrase, file and where it is.
-func newFindings(before, after []health.Finding) []health.Finding {
-	seen := map[string]bool{}
-	for _, f := range before {
-		seen[findingKey(f)] = true
-	}
-	var out []health.Finding
-	for _, f := range after {
-		if !seen[findingKey(f)] {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-// findingKey is what tells f apart from the Findings of other Terms and phrases, whatever line it is on.
-func findingKey(f health.Finding) string {
-	if f.Term != "" {
-		return f.Rule + "|" + f.Term
-	}
-	return f.Rule + "|" + f.Path + "|" + f.Note + "|" + f.Name
 }
 
 // called is how a refusal names a Person.
