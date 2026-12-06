@@ -88,8 +88,8 @@ func TestThePageMarksTheWordsARevisedTermsDefinitionChanged(t *testing.T) {
 	require.Len(t, b.Diff.Revised, 1)
 	assert.Equal(t, []diff.Span{
 		{Text: "A "},
-		{Text: "mutable", Op: diff.Removed},
-		{Text: "fixed", Op: diff.Added},
+		{Text: "mutable", Op: diff.Deleted},
+		{Text: "fixed", Op: diff.Inserted},
 		{Text: " label on a Repository. Second sentence. Third sentence."},
 	}, b.Diff.Revised[0].Spans)
 }

@@ -146,19 +146,19 @@ func statements(before, after []glossary.Statement) []Statement {
 	return out
 }
 
-// Write writes d as text, one section per kind of change it holds, and the Findings it introduces.
+// Write writes d as text, under one heading per kind of change it holds, and the Findings it introduces.
 func Write(w io.Writer, d Diff) {
-	section := func(title string, n int) {
+	heading := func(title string, n int) {
 		if n > 0 {
 			fmt.Fprintf(w, "\n%s:\n", title)
 		}
 	}
-	section("Terms defined", len(d.Defined))
+	heading("Terms defined", len(d.Defined))
 	for _, t := range d.Defined {
 		fmt.Fprintf(w, "- %s (%s): %s\n", t.After.Name, t.Context, glossary.PlainText(t.After.Definition))
-		field(w, "avoid", t.After.Avoid)
+		writeSet(w, "avoid", t.After.Avoid)
 	}
-	section("Terms revised", len(d.Revised))
+	heading("Terms revised", len(d.Revised))
 	for _, t := range d.Revised {
 		fmt.Fprintf(w, "- %s (%s)\n", t.After.Name, t.Context)
 		if t.Before.Name != t.After.Name {
@@ -166,20 +166,21 @@ func Write(w io.Writer, d Diff) {
 		}
 		fmt.Fprintf(w, "  definition before: %s\n  definition after: %s\n", glossary.PlainText(t.Before.Definition),
 			glossary.PlainText(t.After.Definition))
-		fmt.Fprintf(w, "  avoid before: %s\n  avoid after: %s\n", or(t.Before.Avoid), or(t.After.Avoid))
+		fmt.Fprintf(w, "  avoid before: %s\n  avoid after: %s\n", orNone(t.Before.Avoid), orNone(t.After.Avoid))
 		if t.Before.Cluster != t.After.Cluster {
-			fmt.Fprintf(w, "  cluster before: %s\n  cluster after: %s\n", or(t.Before.Cluster), or(t.After.Cluster))
+			fmt.Fprintf(w, "  cluster before: %s\n  cluster after: %s\n", orNone(t.Before.Cluster),
+				orNone(t.After.Cluster))
 		}
 	}
-	section("Terms removed", len(d.Removed))
+	heading("Terms removed", len(d.Removed))
 	for _, t := range d.Removed {
 		fmt.Fprintf(w, "- %s (%s): %s\n", t.Before.Name, t.Context, glossary.PlainText(t.Before.Definition))
 	}
-	section("ADRs recorded", len(d.Recorded))
+	heading("ADRs recorded", len(d.Recorded))
 	for _, a := range d.Recorded {
 		fmt.Fprintf(w, "- %s (%s)\n", a.Title, a.Path)
 	}
-	section("Statements changed", len(d.Statements))
+	heading("Statements changed", len(d.Statements))
 	for _, s := range d.Statements {
 		at := s.After
 		if at == nil {
@@ -201,15 +202,15 @@ func Write(w io.Writer, d Diff) {
 	health.Write(w, d.Findings)
 }
 
-// field writes a line of a Term's when value is not empty.
-func field(w io.Writer, label, value string) {
+// writeSet writes a line of a Term's, label and value, when value is not empty.
+func writeSet(w io.Writer, label, value string) {
 	if value = strings.TrimSpace(value); value != "" {
 		fmt.Fprintf(w, "  %s: %s\n", label, value)
 	}
 }
 
-// or is s, or "none" when it is empty.
-func or(s string) string {
+// orNone is s, or "none" when it is empty.
+func orNone(s string) string {
 	if s == "" {
 		return "none"
 	}

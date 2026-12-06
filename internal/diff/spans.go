@@ -5,17 +5,17 @@ import (
 	"strings"
 )
 
-// Op is what a Span of a revised definition is: kept, or only before or only after the revision.
+// Op is what a Span of a revised definition is: kept, or only in the definition before or only in the one after.
 type Op string
 
 const (
-	Kept    Op = ""
-	Removed Op = "removed" // only before
-	Added   Op = "added"   // only after
+	Kept     Op = ""
+	Deleted  Op = "deleted"  // only before
+	Inserted Op = "inserted" // only after
 )
 
-// Span is a run of words of a definition, kept, removed or added by a revision. The Spans not Added read the
-// definition before; those not Removed read it after.
+// Span is a run of words of a definition, kept, deleted or inserted when the Term was revised. The Spans not Inserted
+// read the definition before; those not Deleted read it after.
 type Span struct {
 	Text string `json:"text"`
 	Op   Op     `json:"op,omitempty"`
@@ -24,8 +24,8 @@ type Span struct {
 // token is a word or a punctuation mark with the whitespace before it.
 var token = regexp.MustCompile(`\s*([\pL\pN_]+|[^\pL\pN_\s])|\s+$`)
 
-// Spans is how after rewords before, word by word: the longest run of words both share kept, the rest removed and
-// added.
+// Spans is how after rewords before, word by word: the longest run of words both share kept, the rest deleted and
+// inserted.
 func Spans(before, after string) []Span {
 	b, a := token.FindAllString(before, -1), token.FindAllString(after, -1)
 	// common[i][j] is how many tokens b[i:] and a[j:] share, in order
@@ -57,18 +57,18 @@ func Spans(before, after string) []Span {
 			add(b[i], Kept)
 			i, j = i+1, j+1
 		case j == len(a) || i < len(b) && common[i+1][j] >= common[i][j+1]:
-			add(b[i], Removed)
+			add(b[i], Deleted)
 			i++
 		default:
-			add(a[j], Added)
+			add(a[j], Inserted)
 			j++
 		}
 	}
 	return tidy(out)
 }
 
-// tidy keeps the whitespace a change's removed and added words both start with in the Span kept before it, and puts
-// a change's removed words before its added ones.
+// tidy keeps the whitespace a rewording's deleted and inserted words both start with in the Span kept before it, and
+// puts a rewording's deleted words before its inserted ones.
 func tidy(spans []Span) []Span {
 	var out []Span
 	for k := 0; k < len(spans); {
@@ -81,29 +81,29 @@ func tidy(spans []Span) []Span {
 			k++
 			continue
 		}
-		var removed, added Span
-		removed.Op, added.Op = Removed, Added
+		var deleted, inserted Span
+		deleted.Op, inserted.Op = Deleted, Inserted
 		for ; k < len(spans) && spans[k].Op != Kept; k++ {
-			if spans[k].Op == Removed {
-				removed.Text += spans[k].Text
+			if spans[k].Op == Deleted {
+				deleted.Text += spans[k].Text
 			} else {
-				added.Text += spans[k].Text
+				inserted.Text += spans[k].Text
 			}
 		}
-		change := []*Span{&removed, &added}
-		if removed.Text == "" || added.Text == "" {
-			change = []*Span{&removed}
-			if removed.Text == "" {
-				change = []*Span{&added}
+		rewording := []*Span{&deleted, &inserted}
+		if deleted.Text == "" || inserted.Text == "" {
+			rewording = []*Span{&deleted}
+			if deleted.Text == "" {
+				rewording = []*Span{&inserted}
 			}
 		}
-		if n := len(out); n > 0 && len(change) == 2 {
-			if ws := shared(leading(removed.Text), leading(added.Text)); ws != "" {
+		if n := len(out); n > 0 && len(rewording) == 2 {
+			if ws := shared(leading(deleted.Text), leading(inserted.Text)); ws != "" {
 				out[n-1].Text += ws
-				removed.Text, added.Text = removed.Text[len(ws):], added.Text[len(ws):]
+				deleted.Text, inserted.Text = deleted.Text[len(ws):], inserted.Text[len(ws):]
 			}
 		}
-		for _, s := range change {
+		for _, s := range rewording {
 			if s.Text != "" {
 				out = append(out, *s)
 			}

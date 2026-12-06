@@ -427,10 +427,10 @@ const BATCH = DATA.person && DATA.person.batch;
 // termRef names a Term of the diff, linked to its place on the page when the page shows it.
 const termRef = t => T[t.id] ? link(t.id) : `<span class="name">${esc(t.name)}</span>`;
 const adrRef = a => ADR[a.id] ? adrLink(a) : esc(a.title);
-// spansHtml is a revised definition before (drop 'added') or after (drop 'removed'), its changed words marked, the
+// spansHtml is a revised definition before (drop 'inserted') or after (drop 'deleted'), its changed words marked, the
 // whitespace before them not.
 const spansHtml = (spans, drop) => spans.filter(s => s.op !== drop).map(s => {
-  const [, ws, words] = s.text.match(/^(\s*)([\s\S]*)$/), tag = { removed: 'del', added: 'ins' }[s.op];
+  const [, ws, words] = s.text.match(/^(\s*)([\s\S]*)$/), tag = { deleted: 'del', inserted: 'ins' }[s.op];
   return tag ? `${esc(ws)}<${tag}>${esc(words)}</${tag}>` : esc(s.text);
 }).join('');
 const was = (label, before, after) => before === after ? '' : `<div class="small"><span class="was">${label} before</span>${esc(before || 'none')}</div><div class="small"><span class="was">${label} after</span>${esc(after || 'none')}</div>`;
@@ -444,7 +444,7 @@ function batchPage() {
   h += section('Terms defined', defined, t => `<div class="note">${termRef(t.after)} <span class="muted small">${esc(t.context)}</span><div>${esc(textOf(t.after.definition))}</div>${avoidLine(t.after)}</div>`);
   h += section('Terms revised', revised, t => `<div class="note">${termRef(t.after)} <span class="muted small">${esc(t.context)}</span>`
     + (t.before.name !== t.after.name ? `<div class="small"><span class="was">renamed from</span>${esc(t.before.name)}</div>` : '')
-    + `<div><span class="was">before</span>${spansHtml(t.spans || [], 'added')}</div><div><span class="was">after</span>${spansHtml(t.spans || [], 'removed')}</div>`
+    + `<div><span class="was">before</span>${spansHtml(t.spans || [], 'inserted')}</div><div><span class="was">after</span>${spansHtml(t.spans || [], 'deleted')}</div>`
     + was('avoid', t.before.avoid, t.after.avoid) + was('cluster', t.before.cluster, t.after.cluster) + '</div>');
   h += section('Terms removed', removed, t => `<div class="note">${termRef(t.before)} <span class="muted small">${esc(t.context)}</span><div class="muted">${esc(textOf(t.before.definition))}</div></div>`);
   h += section('ADRs recorded', recorded, a => `<div class="note">${adrRef(a)} <span class="muted small">${esc(a.path)}</span></div>`);

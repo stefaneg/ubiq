@@ -71,9 +71,9 @@ func newGitTree(repo, rev string) (*gitTree, error) {
 		return nil, err
 	}
 	t := &gitTree{repo: repo, rev: rev, blobs: map[string]string{}}
-	for entry := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+	for listed := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		// <mode> SP <type> SP <id> TAB <path>
-		meta, rel, ok := strings.Cut(entry, "\t")
+		meta, rel, ok := strings.Cut(listed, "\t")
 		if f := strings.Fields(meta); ok && len(f) == 3 && f[1] == "blob" {
 			t.blobs[rel] = f[2]
 		}
