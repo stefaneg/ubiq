@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -394,4 +395,49 @@ func TestARequestWhoseViewCannotOpenIsRefusedWithAReason(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, status)
 	assert.Equal(t, reason, body)
 	assert.Contains(t, log.String(), "open the Batch "+adas+" for Ada Lovelace <ada@example.com> Writer: git worktree add")
+}
+
+// pageAs is the glossary page the Server at url serves the Person named, or a request with no Person when name is
+// empty.
+func pageAs(t *testing.T, url string, name as) string {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url+"/", nil)
+	require.NoError(t, err)
+	if name != "" {
+		req.Header.Set("X-Person", string(name))
+	}
+	status, body := do(t, req)
+	require.Equal(t, http.StatusOK, status, body)
+	return body
+}
+
+func TestAWritersChangeShowsOnThePageTheyLoadAndNoOneElses(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	url, _, _ := serveOrigin(t, origin, everyone)
+	define(t, connectAs(t, url, "ada"), "Digest", "A content hash.")
+
+	assert.True(t, strings.Contains(pageAs(t, url, "ada"), "A content hash."), "Ada's page shows her Change")
+	for _, other := range []as{"grace", "bob", ""} {
+		page := pageAs(t, url, other)
+		assert.True(t, strings.Contains(page, `"common/tag"`), "%q's page shows the default branch", other)
+		assert.False(t, strings.Contains(page, "A content hash."), "%q's page shows Ada's Change", other)
+	}
+}
+
+func TestThePageAndLookupShowOnePersonTheSameTerms(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	url, _, _ := serveOrigin(t, origin, everyone)
+	define(t, connectAs(t, url, "ada"), "Digest", "A content hash.")
+	define(t, connectAs(t, url, "grace"), "Registry", "A server.")
+	definitions := map[string]string{"Digest": "A content hash.", "Registry": "A server."}
+	sees := map[as][]string{"ada": {"Digest"}, "grace": {"Registry"}, "bob": nil, "": nil}
+
+	for name, seen := range sees {
+		page, cs := pageAs(t, url, name), connectAs(t, url, name)
+		for term, definition := range definitions {
+			want := slices.Contains(seen, term)
+			assert.Equal(t, want, strings.Contains(page, definition), "%q's page shows %s", name, term)
+			assert.Equal(t, want, strings.Contains(lookedUp(t, cs, term), definition), "%q's lookup shows %s", name, term)
+		}
+	}
 }
