@@ -77,13 +77,14 @@ func (r *Repository) mergeTree(a, b string) (tree string, conflicts []string, er
 	return "", nil, fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
 }
 
-// mainBranch is the Default Branch's name as a View last learned it from origin, asked of origin when no View has.
+// mainBranch is the Default Branch's name as defaultBranch last learned it from origin, asked of origin when it has
+// not yet.
 func (r *Repository) mainBranch() (string, error) {
 	r.mu.Lock()
-	main, v := r.main, r.views[DefaultBranch]
+	main := r.main
 	r.mu.Unlock()
 	if main != "" {
 		return main, nil
 	}
-	return v.defaultBranch()
+	return r.defaultBranch()
 }
