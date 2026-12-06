@@ -56,13 +56,11 @@ The instance goes in the region's default VPC.
 
    Put `origin` (the repository's https URL), `push_account`, `push_token` and `committer` in `terraform.tfvars`.
 
-4. **Keep merged Batches.** The Server tells a merged Batch from one a Maintainer opened by hand only by the earlier
-   `ubiq/<n>` branches on origin, so Maintainers keep every merged `ubiq/*` branch. On GitHub, turn off
-   "Automatically delete head branches" in the repository's settings, or protect `ubiq/*` from deletion with a
-   ruleset; on GitLab, turn off "Enable 'Delete source branch' option by default" and leave the option unticked on
-   each merge request from a Batch. When merged Batches are deleted anyway, a Batch opened by hand afterwards is taken
-   as merged and skipped, so the next Change opens the Batch numbered after it; and once no `ubiq/*` branch is left,
-   numbering starts again at `ubiq/1`, a name the forge may still show on the first Batch's old pull request.
+4. **Merge or delete numbered Batches** when upgrading a Server that wrote one shared `ubiq/<n>` Batch. The Server
+   now lands each Writer's Changes on their own Batch, `ubiq/<email-slug>`, and ignores `ubiq/<n>` branches, so a
+   Change left on one would be lost to its readers. Nothing in ubiq depends on merged Batches, so the forge may
+   delete them, by hand or with "Automatically delete head branches" on GitHub or "Delete source branch" on GitLab;
+   a Writer's next Change recreates their Batch from the default branch.
 
 5. **Bake**, from the repository root:
 
@@ -96,9 +94,9 @@ A Deployment works when, once against a GitHub origin and once against a GitLab 
 3. **`whoami`.** Ask the Agent to call it: your name, email and role Writer.
 4. **`define_term`.** Ask the Agent to define a throwaway Term. The result names the commit and the Batch, and a
    `lookup` of the Term finds it.
-5. **See the commit on the Batch.** On the forge, the branch `ubiq/<n>` the result named holds one commit
-   `Define Term <name>`, authored by you and committed by `committer`. Delete the branch afterwards, or remove the
-   Term with `remove_term` and let the Batch be merged.
+5. **See the commit on the Batch.** On the forge, your Batch, the branch `ubiq/<email-slug>` the result named, holds
+   one commit `Define Term <name>`, authored by you and committed by `committer`. Delete the branch afterwards to
+   reject the Change; your next Change recreates it from the default branch.
 
 When something fails, open a shell with `aws ssm start-session --target <instance_id>` and read
 `/var/log/cloud-init-output.log` (first boot), `journalctl -u pomerium` and `journalctl -u ubiq` (one line per request
