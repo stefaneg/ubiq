@@ -163,11 +163,17 @@ A **Person** who commits to the default branch directly, and so is the one who m
 repository, not ubiq, decides who that is.
 _Avoid_: admin, owner, reviewer
 
+**View**:
+What one **Person** reads through the **Server**: the default branch, with that **Person**'s own **Batch** on top
+once it exists.
+_Avoid_: snapshot, read branch
+
 ## Relationships
 
 - A **Lookup** of a **Term** gives its **References** both ways, its **Co-mentions**, and the **Statements** that
   mention it.
 - The **Statements** under one heading that mention a name and name both **Contexts** that define it, typically
   **Context Relationships**, keep it from being an **Unmapped Name**.
-- A **Server** shows a **Writer** the default branch with their own **Batch** on top, so their **Lookup** sees their
-  own **Changes** before a **Maintainer** has merged them; a **Reader** sees the default branch alone.
+- A **Server** shows each **Person** their **View**: a **Writer**'s has their own **Batch** on top, so their
+  **Lookup** sees their own **Changes** before a **Maintainer** has merged them; a **Reader**'s is the default branch
+  alone, as is a **Writer**'s before their first **Change**.

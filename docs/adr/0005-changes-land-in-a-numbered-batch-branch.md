@@ -1,5 +1,5 @@
 ---
-status: superseded by [ADR-0010](0010-each-persons-changes-land-on-their-own-batch.md), which gives each Person their own Batch
+status: superseded by ADR-0010
 ---
 
 # Changes land in a numbered Batch branch
