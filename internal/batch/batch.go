@@ -183,15 +183,37 @@ func (r *Repository) addWorktree(dir string) error {
 	return err
 }
 
-// Refresh fetches origin and brings the view on the default branch up to date with no Change, so that its reads see
-// what has reached the default branch since, and every read sees which Batches origin has. A Person's Batch is brought
-// up to date on first use and before each Change. A view that cannot be brought up to date is logged, once until the
-// reason changes, and serves as it stands.
+// Refresh fetches origin once and brings every open view up to date with no Change, so that reads see what has
+// reached origin since: the view on the default branch, and each Person's Batch with the default branch merged in, or
+// the default branch alone once origin no longer has the Batch. A view that cannot be brought up to date is logged,
+// once until the reason changes, and serves as it stands.
 func (r *Repository) Refresh() {
+	err := r.fetch()
+	main := ""
+	if err == nil {
+		main, err = r.defaultBranch()
+	}
 	r.mu.Lock()
-	v := r.views[DefaultBranch]
+	views := make([]*View, 0, len(r.views))
+	for _, v := range r.views {
+		views = append(views, v)
+	}
 	r.mu.Unlock()
-	v.Refresh()
+	for _, v := range views {
+		v.refresh(main, err)
+	}
+}
+
+// refresh brings the view up to date on the default branch main, as the clone last fetched it, holding the view, and
+// notes why it could not: fetched, the error fetching, or the error updating.
+func (v *View) refresh(main string, fetched error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	err := fetched
+	if err == nil {
+		err = v.updateOn(main)
+	}
+	v.note(err)
 }
 
 // fetch fetches origin into the clone, holding its shared refs.
@@ -204,17 +226,6 @@ func (r *Repository) fetch() error {
 
 // Root is the directory the view's files are checked out in.
 func (v *View) Root() string { return v.root }
-
-// Refresh fetches origin and brings the view up to date with no Change; see Repository.Refresh.
-func (v *View) Refresh() {
-	err := v.repo.fetch()
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err == nil {
-		err = v.update()
-	}
-	v.note(err)
-}
 
 // Reading holds off every Change and Refresh of the view until release is called, so that a read of the view sees
 // it whole: never a merge in conflict, a file a Change has written but not committed or pushed, or a checkout half
@@ -306,10 +317,15 @@ func (v *View) push() error {
 // origin has it; for a Person's Batch, that Batch with the default branch merged in, or, when the merge conflicts,
 // the Batch alone as origin has it and a *conflict saying so.
 func (v *View) update() error {
-	main, err := v.defaultBranch()
+	main, err := v.repo.defaultBranch()
 	if err != nil {
 		return err
 	}
+	return v.updateOn(main)
+}
+
+// updateOn is update, given the default branch main.
+func (v *View) updateOn(main string) error {
 	if v.key == DefaultBranch {
 		return v.checkout(main, "origin/"+main)
 	}
@@ -358,8 +374,8 @@ func (v *View) mergeDefault(main string) error {
 }
 
 // defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it.
-func (v *View) defaultBranch() (string, error) {
-	out, err := v.git(nil, "ls-remote", "--symref", "origin", "HEAD")
+func (r *Repository) defaultBranch() (string, error) {
+	out, err := run(r.root, nil, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}

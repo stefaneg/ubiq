@@ -189,19 +189,20 @@ Before every Change the Server fetches origin and prepares the Writer's Batch:
   lasts, the Writer's View is the Batch alone, as it was when it last took in the default branch: Lookups and
   refusals see that state, so a Term others have since merged into the default branch is not there, and
   defining it is not refused. ubiq offers no way to resolve the conflict; a Maintainer resolves it on the branch, and
-  the next Change merges the default branch in cleanly again. Only that Writer's View is behind; every other Writer
+  the next Refresh or Change merges the default branch in cleanly again. Only that Writer's View is behind; every other Writer
   carries on.
 - Otherwise the Change is committed on the Batch and pushed straight after, as a **fast-forward only**: the Server
   never force-pushes. A push rejected because the branch moved is retried after a fetch. When origin refuses the retry
   too, the Change is refused, the reason is logged, and the clone drops the commit, so reads never show a Change
   origin does not have.
 
-A Refresh fetches origin, then brings a View up to date. The Server refreshes the default branch's View at startup
-and every half minute, so developers' commits there reach Readers without anyone's action, and which Batches origin
-has is current for every read. A Writer's View is brought up to date on first use and before each of their Changes,
-not by the timer: refreshing every View regularly is left to
-[#39](https://github.com/stefaneg/ubiq/issues/39) and [#40](https://github.com/stefaneg/ubiq/issues/40). A conflict
-is logged, once until it changes, and is not fatal: the View serves the Batch as it stands.
+A Refresh fetches origin once, however many Views are open, then brings every open View up to date: the default
+branch's, and each Writer's Batch with the default branch merged in. The Server refreshes at startup and every half
+minute, so what reaches origin shows in every read within one Refresh, with no Change: a developer's commit on the
+default branch, a Batch a Maintainer merged, or one they deleted, after which the Writer reads the default branch
+alone. A Writer's View is also brought up to date on first use and before each of their Changes. A View that cannot
+be brought up to date, a conflict included, is logged once until the reason changes, and is not fatal: the View
+serves as it stands.
 
 **Merging.** A Maintainer merges a Batch into the default branch by hand, opening a pull request or merge request if
 the repository wants one, by fast-forward, merge commit, squash or rebase: the repository's merge policy decides, not
