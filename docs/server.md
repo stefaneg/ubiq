@@ -42,7 +42,7 @@ browser ──┐                 ┌──────────── Pomeri
 Agent ────┘                 │ (login, OAuth 2.1 for Agents)    │ + JWT  │ /mcp    the tools  │
                             └──────────────────────────────────┘        └──────┬─────────────┘
                                                                                │ git fetch / push
-                                     Identity Provider              origin, Batches ubiq/<email-slug>
+                                     Identity Provider              origin, Batches ubiq/<email>
 ```
 
 The local stdio `ubiq mcp` is unchanged: a second transport for the same read tools, unauthenticated, reading the
@@ -82,22 +82,26 @@ The Server owns a clone of the repository at `-root`, cloned from `-origin` on f
 no `.git`, and never reads any developer's working tree. What a request reads depends on the Person it resolves to
 ([ADR 0010](adr/0010-each-persons-changes-land-on-their-own-batch.md)):
 
-- **A Writer** reads their own **Batch**, the branch `ubiq/<email-slug>`: the default branch with their unmerged
-  Changes on top. An Agent sees its own Change on its next Lookup, and the page shows that Writer the same.
+- **A Writer** reads their own **Batch**, the branch `ubiq/<email>`: the default branch with their unmerged Changes
+  on top. An Agent sees its own Change on its next Lookup, and the page shows that Writer the same. Until origin has
+  their Batch, before their first Change or after a Maintainer deleted it, a Writer reads the default branch.
 - **A Reader**, or a request with no Person, reads the **default branch** alone: the reviewed language.
 - **No one** sees another Person's unmerged Changes through the Server; the forge shows them.
 
-The same rule picks the view for the page and for every MCP tool, reads and writes alike. This checkout exists
-nowhere else: an Agent that compares the Server's answers with the branches on its own machine will find differences.
-The MCP server's instructions therefore name the branch the caller reads, and every write result names the Batch it
-landed in.
+What a Person reads is their **View**. The same rule picks the View for the page and for every MCP tool, and a Change
+lands on the Writer's Batch. A View exists nowhere else: an Agent that compares the Server's answers with the branches
+on its own machine will find differences. The MCP server's instructions therefore name the branch the caller reads,
+never one origin lacks; a Writer reading the default branch is also told that their first Change makes their Batch.
+Every Change's result names the Batch it landed on.
 
 Every call reads the Domain Model afresh from the clone; nothing is cached
-([ADR 0003](adr/0003-read-the-domain-model-on-every-call.md)). The clone serves one view per key: one for the
-default branch, and one per Person who has written, each its own git worktree created on first use, with its own
-lock. A read waits while a Change or a fetch holds its view, so it never sees a merge in conflict, a Change not yet
-pushed, or a checkout half switched. Reads do not wait for one another, and a Change to one Person's Batch never
-stalls reads of another view.
+([ADR 0003](adr/0003-read-the-domain-model-on-every-call.md)). The clone serves one View per key: one for the
+default branch, and one per Batch that origin has or that a Change is making, each its own git worktree created on
+first use, with its own lock. A read waits while a Change or Refresh brings its View up to date, so it never sees a
+merge in conflict, a Change not yet pushed, or a checkout half switched. Reads do not wait for one another, and a
+Change to one Person's Batch never stalls reads of another View: every git operation that changes the clone's shared
+refs or worktree list (fetch, push, adding a worktree) holds one clone-wide lock, and a Change or Refresh fetches
+before it takes its View's lock.
 
 **The page** at `/` is the `ubiq html` page, Health Check included, with the Person's name and role at the top. No
 separate routes.
@@ -147,28 +151,31 @@ cleaning up calls `health`.
 - `record_adr`'s `title` has no letters or digits to name the file by, or names it as an existing ADR's file is
   named;
 - the Domain Model would no longer read after the Change;
-- the Writer's identity carries no email, so they have no Batch;
+- the Writer has no Batch: their identity carries no email, or the email holds a character other than a letter, a
+  digit, or one of `.`, `@`, `+`, `_` and `-`, or makes a name git refuses as a branch name;
 - the Writer's Batch is in conflict with the default branch (see below), in which case the refusal names the branch
   and the conflicting files;
 - origin refuses the Change's push twice (see below).
 
 Input alone decides the empty fields and the ADR title, so those are refused before the repository is locked or the
-Batch prepared, and are refused for what they are even while the Batch conflicts. A refusal is one sentence that names only tools the Server lists, so an Agent can act on it. The write tools stay
-listed for a Reader; only the call is refused.
+Batch prepared, and are refused for what they are even while the Batch conflicts. A refusal is one sentence that
+names only tools the Server lists, so an Agent can act on it. The write tools stay listed for a Reader; only the call
+is refused.
 
 **The result of a write** is the Term or ADR as it now reads, the commit id, the Batch name, and the Findings
 introduced.
 
 **The commit.** One Change is one commit with subject `Define Term <name>`, `Revise Term <name>`,
 `Remove Term <name>` or `Record ADR <title>` and no body. Its author is the Person, name and email from the assertion;
-its committer is the Server's own identity from `-committer`. Changes to one Batch are serialised in the one Server process, so a
-stale revise simply wins last; history keeps the overwritten text. There is no precondition field.
+its committer is the Server's own identity from `-committer`. Changes to one Batch are serialised in the one Server
+process, so a stale revise simply wins last; history keeps the overwritten text. There is no precondition field.
 
 ## Batches
 
 Origin is the only source of truth and the clone is a cache; the Server keeps no state that exists only in the clone.
-Each Writer's Changes land on their own **Batch**, the branch `ubiq/<email-slug>`, named from the email in the
-Writer's identity. One Person has one Batch, which lives on across merges and is never numbered. The default branch is
+Each Writer's Changes land on their own **Batch**, the branch `ubiq/<email>`: the email in the Writer's identity,
+lowercased and otherwise kept whole, so that `a.b@x.com` and `a-b@x.com` never share a Batch. One Person has one
+Batch, which lives on across merges and is never numbered. The default branch is
 the one origin's `HEAD` points to; the prefix `ubiq/` is fixed, and the Server ignores branches under it that do not
 fit the scheme.
 
@@ -177,7 +184,7 @@ Before every Change the Server fetches origin and prepares the Writer's Batch:
 - When the Batch is **missing** on origin, it is created from the default branch: the Writer's first Change, or the
   first after a Maintainer deleted it.
 - Otherwise the default branch is **merged into** the Batch, so the Writer builds on the reviewed language, developers'
-  edits on the default branch included.
+  commits on the default branch included.
 - When that merge **conflicts**, the Change is refused, naming the Batch and the conflicting files, until a
   Maintainer resolves it on the branch. Only that Writer's Changes are refused; every other Writer carries on.
 - Otherwise the Change is committed on the Batch and pushed straight after, as a **fast-forward only**: the Server
@@ -185,8 +192,12 @@ Before every Change the Server fetches origin and prepares the Writer's Batch:
   too, the Change is refused, the reason is logged, and the clone drops the commit, so reads never show a Change
   origin does not have.
 
-Refresh keeps its meaning, now per view: fetch origin, then bring each view up to date. The Server refreshes at
-startup, every half minute and before every Change; a conflict found at startup is logged and is not fatal.
+A Refresh fetches origin, then brings a View up to date. The Server refreshes the default branch's View at startup
+and every half minute, so developers' commits there reach Readers without anyone's action, and which Batches origin
+has is current for every read. A Writer's View is brought up to date on first use and before each of their Changes,
+not by the timer: refreshing every View regularly is left to
+[#39](https://github.com/stefaneg/ubiq/issues/39) and [#40](https://github.com/stefaneg/ubiq/issues/40). A conflict
+found on first use is logged, once until it changes, and is not fatal: the View serves the Batch as it stands.
 
 **Merging.** A Maintainer merges a Batch into the default branch by hand, opening a pull request or merge request if
 the repository wants one, by fast-forward, merge commit, squash or rebase: the repository's merge policy decides, not
@@ -202,9 +213,10 @@ pushes a revert of the others to the Writer's Batch instead.
 **Deleting merged Batches.** Nothing in ubiq depends on old branches, so the forge may delete a merged Batch, by hand
 or automatically; the Writer's next Change recreates it.
 
-**Upgrading from numbered Batches.** A Server from before ADR 0010 wrote to one shared `ubiq/<n>` Batch. Before
-deploying a Server that writes per-Person Batches, a Maintainer merges or deletes every open `ubiq/<n>` Batch; the new
-Server ignores those branches, so a Change still on one would otherwise be lost to its readers.
+**Upgrading from numbered Batches.** A Server from before ADR 0010 landed Changes on one shared `ubiq/<n>` Batch.
+Before deploying a Server that lands Changes on per-Person Batches, a Maintainer merges or deletes every open
+`ubiq/<n>` Batch; the new Server ignores those branches, so a Change still on one would otherwise be lost to its
+Readers.
 
 ## Configuring the Server
 

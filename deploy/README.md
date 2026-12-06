@@ -56,9 +56,9 @@ The instance goes in the region's default VPC.
 
    Put `origin` (the repository's https URL), `push_account`, `push_token` and `committer` in `terraform.tfvars`.
 
-4. **Merge or delete numbered Batches** when upgrading a Server that wrote one shared `ubiq/<n>` Batch. The Server
-   now lands each Writer's Changes on their own Batch, `ubiq/<email-slug>`, and ignores `ubiq/<n>` branches, so a
-   Change left on one would be lost to its readers. Nothing in ubiq depends on merged Batches, so the forge may
+4. **Merge or delete numbered Batches** when upgrading a Server that landed Changes on one shared `ubiq/<n>`
+   Batch. The Server now lands each Writer's Changes on their own Batch, `ubiq/<email>`, and ignores `ubiq/<n>`
+   branches, so a Change left on one would be lost to its Readers. Nothing in ubiq depends on merged Batches, so the forge may
    delete them, by hand or with "Automatically delete head branches" on GitHub or "Delete source branch" on GitLab;
    a Writer's next Change recreates their Batch from the default branch.
 
@@ -94,7 +94,7 @@ A Deployment works when, once against a GitHub origin and once against a GitLab 
 3. **`whoami`.** Ask the Agent to call it: your name, email and role Writer.
 4. **`define_term`.** Ask the Agent to define a throwaway Term. The result names the commit and the Batch, and a
    `lookup` of the Term finds it.
-5. **See the commit on the Batch.** On the forge, your Batch, the branch `ubiq/<email-slug>` the result named, holds
+5. **See the commit on the Batch.** On the forge, your Batch, the branch `ubiq/<email>` the result named, holds
    one commit `Define Term <name>`, authored by you and committed by `committer`. Delete the branch afterwards to
    reject the Change; your next Change recreates it from the default branch.
 

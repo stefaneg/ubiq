@@ -90,7 +90,7 @@ Keycloak refuses the code exchange without it.
   `whoami`, which answers the Keycloak Person, and `lookup` over the MCP route. The token lasts 14 hours.
 - `mcp-call.sh <token-file> <tool> [json]` calls any tool with a saved token and prints its text, prefixed
   `REFUSED:` when the tool refused. The Reader's `define_term` is refused in one sentence naming the Writer Rule's
-  claim and values; the Writer's lands as a commit on their own Batch, `ubiq/writer-ubiq-test`, in
+  claim and values; the Writer's lands as a commit on their own Batch, `ubiq/writer@ubiq.test`, in
   `data/origin.git`.
 
 To connect Claude Code itself: `NODE_EXTRA_CA_CERTS=dev/certs/ca.pem claude mcp add --transport http ubiq-dev

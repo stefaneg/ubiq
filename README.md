@@ -156,10 +156,10 @@ ubiq serve -root /var/lib/ubiq/repo -origin https://github.com/example/handbook.
 the page `ubiq html` renders at `/`, with the Person's name and role at the top, and the four tools of `ubiq mcp` over
 the MCP streamable transport at `/mcp`. Every request is on behalf of a Person the proxy vouches for; a request with
 none is answered `401`. A Writer's Agent may also call `define_term`: the Term lands at once as a commit authored by
-the Person on their own Batch, the branch `ubiq/<email-slug>` on origin, which a Maintainer merges by hand or
-rejects by deleting it. The Server clones origin into `-root` on first start and reuses the clone after. A Writer
-reads the default branch with their own Batch on top, and anyone else the default branch alone; the instructions
-name the branch the caller reads. It logs one line per request and per Change to stderr. The design is [docs/server.md](docs/server.md).
+the Person on their own Batch, the branch `ubiq/<email>` on origin, which a Maintainer merges by hand or rejects by
+deleting it. The Server clones origin into `-root` on first start and reuses the clone after. A Writer reads the
+default branch with their own Batch on top once origin has it, and anyone else the default branch alone; the
+instructions name the branch the caller reads. It logs one line per request and per Change to stderr. The design is [docs/server.md](docs/server.md).
 
 | Flag | Default | Meaning |
 |---|---|---|
