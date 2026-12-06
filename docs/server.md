@@ -3,7 +3,7 @@
 `ubiq serve` runs the Server: one long-running process that serves the glossary page and the MCP tools over HTTP for one
 repository, with reads and writes. Every caller is a Person an external OpenID Connect provider has identified, and
 every write is a Change: one commit, authored as that Person, in a clone the Server owns. This document is the design
-as decided; the hard-to-reverse choices are ADRs 0006 to 0010 in [adr](adr), and the words are Terms in
+as decided; the hard-to-reverse choices are ADRs 0006 to 0011 in [adr](adr), and the words are Terms in
 [GLOSSARY.md](../GLOSSARY.md). Where the three disagree, the ADR wins over this document, and the Glossary wins on
 what a word means.
 
@@ -84,7 +84,8 @@ no `.git`, and never reads any developer's working tree. What a request reads de
 
 - **A Writer** reads their own **Batch**, the branch `ubiq/<email>`: the default branch with their unmerged Changes
   on top. An Agent sees its own Change on its next Lookup, and the page shows that Writer the same. Until origin has
-  their Batch, before their first Change or after a Maintainer deleted it, a Writer reads the default branch.
+  their Batch, before their first Change or after a Maintainer deleted it, a Writer reads the default branch. While
+  their Batch conflicts with the default branch, they read the Batch alone (see Batches).
 - **A Reader**, or a request with no Person, reads the **default branch** alone: the reviewed language.
 - **No one** sees another Person's unmerged Changes through the Server; the forge shows them.
 
@@ -153,12 +154,10 @@ cleaning up calls `health`.
 - the Domain Model would no longer read after the Change;
 - the Writer has no Batch: their identity carries no email, or the email holds a character other than a letter, a
   digit, or one of `.`, `@`, `+`, `_` and `-`, or makes a name git refuses as a branch name;
-- the Writer's Batch is in conflict with the default branch (see below), in which case the refusal names the branch
-  and the conflicting files;
 - origin refuses the Change's push twice (see below).
 
 Input alone decides the empty fields and the ADR title, so those are refused before the repository is locked or the
-Batch prepared, and are refused for what they are even while the Batch conflicts. A refusal is one sentence that
+Batch prepared. A Batch in conflict with the default branch refuses nothing (see below). A refusal is one sentence that
 names only tools the Server lists, so an Agent can act on it. The write tools stay listed for a Reader; only the call
 is refused.
 
@@ -185,8 +184,13 @@ Before every Change the Server fetches origin and prepares the Writer's Batch:
   first after a Maintainer deleted it.
 - Otherwise the default branch is **merged into** the Batch, so the Writer builds on the reviewed language, developers'
   commits on the default branch included.
-- When that merge **conflicts**, the Change is refused, naming the Batch and the conflicting files, until a
-  Maintainer resolves it on the branch. Only that Writer's Changes are refused; every other Writer carries on.
+- When that merge **conflicts**, the merge is abandoned and the Change lands on the Batch as origin has it, without
+  the default branch merged in ([ADR 0011](adr/0011-a-batch-in-conflict-still-takes-changes.md)). While the conflict
+  lasts, the Writer's View is the Batch alone, as it was when it last took in the default branch: Lookups and
+  refusals see that state, so a Term others have since merged into the default branch is not there, and
+  defining it is not refused. ubiq offers no way to resolve the conflict; a Maintainer resolves it on the branch, and
+  the next Change merges the default branch in cleanly again. Only that Writer's View is behind; every other Writer
+  carries on.
 - Otherwise the Change is committed on the Batch and pushed straight after, as a **fast-forward only**: the Server
   never force-pushes. A push rejected because the branch moved is retried after a fetch. When origin refuses the retry
   too, the Change is refused, the reason is logged, and the clone drops the commit, so reads never show a Change
@@ -197,7 +201,7 @@ and every half minute, so developers' commits there reach Readers without anyone
 has is current for every read. A Writer's View is brought up to date on first use and before each of their Changes,
 not by the timer: refreshing every View regularly is left to
 [#39](https://github.com/stefaneg/ubiq/issues/39) and [#40](https://github.com/stefaneg/ubiq/issues/40). A conflict
-found on first use is logged, once until it changes, and is not fatal: the View serves the Batch as it stands.
+is logged, once until it changes, and is not fatal: the View serves the Batch as it stands.
 
 **Merging.** A Maintainer merges a Batch into the default branch by hand, opening a pull request or merge request if
 the repository wants one, by fast-forward, merge commit, squash or rebase: the repository's merge policy decides, not
@@ -356,6 +360,7 @@ origin is a local bare repository seeded from the developer's checkout.
 | [0008 The Server enforces the Writer Rule itself](adr/0008-the-server-enforces-the-writer-rule-itself.md) | Roles from one claim, decided in ubiq. |
 | [0009 A Change lands with its Findings](adr/0009-a-change-lands-with-its-findings.md) | Findings warn; a closed refusal list. |
 | [0010 Each Person's Changes land on their own Batch](adr/0010-each-persons-changes-land-on-their-own-batch.md) | A Batch per Person, merged or rejected by a Maintainer by hand. |
+| [0011 A Batch in conflict still takes Changes](adr/0011-a-batch-in-conflict-still-takes-changes.md) | A Change lands on a conflicting Batch without the default branch; no refusal. |
 
 The Terms Server, Deployment, Identity Provider, Person, Agent, Reader, Writer, Writer Rule, Change, Batch and
 Maintainer are in [GLOSSARY.md](../GLOSSARY.md) under Serving, People and Changes. The proxy, its assertion, the
