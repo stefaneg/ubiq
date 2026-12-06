@@ -43,6 +43,7 @@ func New(o Options) http.Handler {
 			release()
 			s := mcpserver.New(q.root, o.Version, o.People, b, string(q.unmade))
 			writes := o.addWriteTools(s)
+			o.addBatchTool(s)
 			s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 				return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 					if call, ok := req.(*mcp.CallToolRequest); ok && !writes[call.Params.Name] {

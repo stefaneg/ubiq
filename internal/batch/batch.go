@@ -203,6 +203,9 @@ func (r *Repository) fetch() error {
 	return err
 }
 
+// Root is the clone's directory, in which State's trees can be read.
+func (r *Repository) Root() string { return r.root }
+
 // Root is the directory the view's files are checked out in.
 func (v *View) Root() string { return v.root }
 

@@ -22,7 +22,7 @@ func TestWhoamiReportsABatchWithAnUnmergedChangeAsOpen(t *testing.T) {
 
 	text, isErr := call(t, cs, "whoami", nil)
 	assert.False(t, isErr)
-	assert.Equal(t, whoamiAda+"batch: "+adas+", open\n", text)
+	assert.Equal(t, whoamiAda+"batch: "+adas+", open, changing 1 Term and 0 ADRs\n", text)
 }
 
 func TestWhoamiGivesAWriterWithNoBatchNoBatchLine(t *testing.T) {
@@ -93,6 +93,7 @@ func everyTool(t *testing.T, cs *mcp.ClientSession) map[string]string {
 		"check":       {"text": "pin the Tag"},
 		"health":      nil,
 		"whoami":      nil,
+		"batch":       nil,
 		"define_term": {"context": "Common", "name": " ", "definition": "A hash."},
 		"revise_term": {"context": "Common", "name": " ", "definition": "A hash."},
 		"remove_term": {"context": "Common", "name": " "},

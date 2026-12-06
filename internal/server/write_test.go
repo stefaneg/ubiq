@@ -54,7 +54,7 @@ func TestTheFourWriteToolsAreListedForAReaderAsWritesBesideTheReadTools(t *testi
 		readOnly[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 	}
 	assert.Equal(t, map[string]bool{
-		"lookup": true, "check": true, "health": true, "whoami": true,
+		"lookup": true, "check": true, "health": true, "whoami": true, "batch": true,
 		"define_term": false, "revise_term": false, "remove_term": false, "record_adr": false,
 	}, readOnly)
 }

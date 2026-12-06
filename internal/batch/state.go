@@ -26,6 +26,10 @@ const (
 type State struct {
 	Standing Standing
 	Files    []string
+	// Base and Head are the trees the Batch's diff compares, as object ids in the clone, empty when there is no
+	// Batch. While the Batch is open they are the Default Branch and its merge with the Batch; while it conflicts,
+	// the commit the Batch last took in from the Default Branch and the Batch, so the diff holds only its own Changes.
+	Base, Head string
 }
 
 // State is the state of the Batch key names, from the refs the clone last fetched or pushed, never from a View's
@@ -44,7 +48,15 @@ func (r *Repository) State(key Key) (State, error) {
 		return State{}, err
 	}
 	if files != nil {
-		return State{Standing: ConflictingBatch, Files: files}, nil
+		base, err := run(r.root, nil, "merge-base", "origin/"+main, "origin/"+string(key))
+		if err != nil {
+			return State{}, err
+		}
+		head, err := run(r.root, nil, "rev-parse", "origin/"+string(key))
+		if err != nil {
+			return State{}, err
+		}
+		return State{Standing: ConflictingBatch, Files: files, Base: base, Head: head}, nil
 	}
 	tree, err := run(r.root, nil, "rev-parse", "origin/"+main+"^{tree}")
 	if err != nil {
@@ -53,7 +65,7 @@ func (r *Repository) State(key Key) (State, error) {
 	if tree == merged {
 		return State{}, nil
 	}
-	return State{Standing: OpenBatch}, nil
+	return State{Standing: OpenBatch, Base: tree, Head: merged}, nil
 }
 
 // mergeTree merges the commits a and b without touching any worktree and answers the merged tree, or, when they

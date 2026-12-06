@@ -34,7 +34,11 @@ func (o Options) reportingBatch(p person.Person) mcp.Middleware {
 			}
 			var add strings.Builder
 			if call.Params.Name == "whoami" {
-				fmt.Fprintf(&add, "batch: %s, %s\n", string(k), standing(state))
+				line := standing(state)
+				if state.Standing == batch.OpenBatch {
+					line += o.changingOf(p)
+				}
+				fmt.Fprintf(&add, "batch: %s, %s\n", string(k), line)
 			}
 			if state.Standing == batch.ConflictingBatch {
 				fmt.Fprintf(&add, "\n%s\n", conflictNotice)
@@ -63,6 +67,19 @@ func (o Options) stateOf(p person.Person) (batch.Key, batch.State, bool) {
 		return batch.DefaultBranch, batch.State{}, false
 	}
 	return k, state, true
+}
+
+// changingOf is how whoami counts the Terms and ADRs p's Batch changes, after a comma, or nothing when it cannot be
+// read, which is logged.
+func (o Options) changingOf(p person.Person) string {
+	b, err := o.diffOf(p)
+	if err != nil {
+		fmt.Fprintf(o.Log, "read the diff of the Batch of %s: %s\n", label(p), err)
+	}
+	if b == nil {
+		return ""
+	}
+	return ", " + changing(b.Diff)
 }
 
 // standing is how whoami words a Batch's state.

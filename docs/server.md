@@ -114,7 +114,7 @@ separate routes.
 | `lookup` | `words`, a list | For each word, what `ubiq lookup` prints. The Term header line is `Name (Context › Cluster), path:line`; the Cluster is left out when the Term sits under none. |
 | `check` | `text` | What `ubiq check` prints: the Terms and Avoided Words the text uses and its Candidate Phrases. |
 | `health` | none | The whole Health Check as `ubiq health` prints it, one `path:line: rule: name: note` line per Finding and the summary line. |
-| `whoami` | none | On the Server: the Person's name, email and role, Reader or Writer, nothing about claims or the proxy, and for a Writer with a Batch a line `batch: ubiq/<email>, open` or `batch: ubiq/<email>, in conflict with the Default Branch in <files>`. In stdio: the git identity of the working tree (`user.name`, `user.email`, or "unset") with role Maintainer. |
+| `whoami` | none | On the Server: the Person's name, email and role, Reader or Writer, nothing about claims or the proxy, and for a Writer with a Batch a line `batch: ubiq/<email>, open, changing <n> Terms and <n> ADRs` or `batch: ubiq/<email>, in conflict with the Default Branch in <files>`. In stdio: the git identity of the working tree (`user.name`, `user.email`, or "unset") with role Maintainer. |
 
 ## Writes
 
@@ -211,6 +211,15 @@ a different tree is an open Batch; a merge that conflicts is a Batch in conflict
 `whoami` gives the state, and while the Batch conflicts every tool's result, read or write, ends with the line "Your
 Batch conflicts with the Default Branch; you read it without the latest Default Branch." A Reader, and a Writer with
 no Batch, get neither.
+
+**The Batch's diff.** The Server-only read tool `batch` gives a Writer how their Batch differs from the Default
+Branch, as a diff of the Domain Model, not of text: the Terms defined, revised and removed, a revised Term's
+definition and Avoided Words before and after, the ADRs recorded, the Statements changed, and the Findings the Batch
+introduces that the Default Branch does not have. Both sides are read from refs with `glossary.LoadTree`: an open
+Batch compares the default branch with the tree `git merge-tree` makes of it and the Batch, so a squash-merged
+Batch is no Batch and never the reverse of others' Changes since; a Batch in conflict compares its merge-base with
+the default branch with the Batch itself, so the diff holds only the Writer's own Changes. A Reader, and a Writer with
+no Batch, are told "No Batch".
 
 **Merging.** A Maintainer merges a Batch into the default branch by hand, opening a pull request or merge request if
 the repository wants one, by fast-forward, merge commit, squash or rebase: the repository's merge policy decides, not
