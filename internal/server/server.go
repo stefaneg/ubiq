@@ -22,12 +22,14 @@ import (
 
 // Options build the Server.
 type Options struct {
-	Root    string          // the repository the Server reads
+	Root    string          // the repository the Server reads when it has no Batch repository
 	Version string          // ubiq's version, told to MCP clients
 	People  person.Resolver // who each request is on behalf of
 	Writers person.WriterRule
-	Batches *batch.Repository // where Changes land; a Server without one refuses every write
+	Batches *batch.Repository // the views reads and Changes go through; a Server without one refuses every write
 	Log     io.Writer         // one line per request and per Change
+
+	view *batch.View // the view one request reads and changes, nil without a Batch repository
 }
 
 // New returns the Server's handler. A request whose Person cannot be resolved is answered 401, never as somebody
@@ -36,7 +38,12 @@ func New(o Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", o.page)
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server {
+		func(r *http.Request) *mcp.Server {
+			o, err := o.on(r.Context().Value(personKey{}).(person.Person))
+			if err != nil {
+				fmt.Fprintf(o.Log, "open a view: %s\n", err)
+				return nil
+			}
 			release := o.reading()
 			b := branch(o.Root)
 			release()
@@ -73,6 +80,11 @@ type personKey struct{}
 // page serves the glossary page, as ubiq html renders it, with the Person's name and role.
 func (o Options) page(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(personKey{}).(person.Person)
+	o, err := o.on(p)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	release := o.reading()
 	model, err := glossary.Load(o.Root)
 	release()
@@ -89,13 +101,33 @@ func (o Options) page(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, html)
 }
 
-// reading holds off every Change and Refresh of the Batch repository until release is called, so a read never sees
-// the clone mid-change; without a Batch repository nothing changes the clone and it holds nothing off.
-func (o Options) reading() (release func()) {
+// key is the key of the view a request on behalf of p reads and changes, one rule for the page and every MCP tool.
+// For now every Person's is the open Batch.
+func key(person.Person) batch.Key {
+	return batch.OpenBatch
+}
+
+// on is o as it serves one request on behalf of p: reading and changing the view p's key picks, its Root that view's
+// directory. Without a Batch repository it is o, reading Root.
+func (o Options) on(p person.Person) (Options, error) {
 	if o.Batches == nil {
+		return o, nil
+	}
+	v, err := o.Batches.View(key(p))
+	if err != nil {
+		return o, err
+	}
+	o.Root, o.view = v.Root(), v
+	return o, nil
+}
+
+// reading holds off every Change and Refresh of the view until release is called, so a read never sees it
+// mid-change; without a Batch repository nothing changes the clone and it holds nothing off.
+func (o Options) reading() (release func()) {
+	if o.view == nil {
 		return func() {}
 	}
-	return o.Batches.Reading()
+	return o.view.Reading()
 }
 
 // branch is the branch checked out at root, read afresh on each call, or empty when root has none.

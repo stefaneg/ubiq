@@ -159,12 +159,12 @@ func (o Options) land(p person.Person, tool string, valid error, run func(before
 	if valid != nil {
 		return landed{}, errors.New(prose.Sentence(valid.Error()))
 	}
-	if o.Batches == nil {
+	if o.view == nil {
 		return landed{}, errors.New("This Server has no origin to land Changes in.")
 	}
 	var l landed
 	var c change
-	at, err := o.Batches.Change(batch.Identity{Name: p.Name, Email: p.Email}, func() (batch.Commit, error) {
+	at, err := o.view.Change(batch.Identity{Name: p.Name, Email: p.Email}, func() (batch.Commit, error) {
 		before, err := glossary.Load(o.Root)
 		if err != nil {
 			return batch.Commit{}, err
