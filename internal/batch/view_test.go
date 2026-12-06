@@ -44,7 +44,7 @@ func TestAReadOfOneViewDoesNotWaitOnAChangeInAnother(t *testing.T) {
 	origin := glossarytest.Origin(t, glossarytest.Root(t))
 	repo, err := batch.Open(filepath.Join(t.TempDir(), "clone"), origin, bot, io.Discard)
 	require.NoError(t, err)
-	adas, _ := batch.For(ada.Email)
+	adas, _ := batch.KeyFor(ada.Email)
 	changing, err := repo.View(adas)
 	require.NoError(t, err)
 	other, err := repo.View(batch.DefaultBranch)

@@ -7,15 +7,14 @@ import (
 
 	"github.com/stefaneg/ubiq/internal/glossary"
 	"github.com/stefaneg/ubiq/internal/layout"
-	"github.com/stefaneg/ubiq/internal/person"
 )
 
 // record lands a new ADR in the repository's own ADR directory, never a Context's, on the Writer's Batch, and answers its
 // path, the ADR as it now reads, the commit, the Batch and the Findings the Change introduced.
-func (o Options) record(p person.Person, in recordInput) (string, error) {
+func (o Options) record(a author, in recordInput) (string, error) {
 	var file, body string
-	l, err := o.land(p, "record_adr", layout.ValidADR(in.Title, in.Text), func(*glossary.Model) (change, error) {
-		existing, err := os.ReadDir(filepath.Join(o.Root, filepath.FromSlash(glossary.ADRDir)))
+	l, err := o.land(a, "record_adr", layout.ValidADR(in.Title, in.Text), func(root string, _ *glossary.Model) (change, error) {
+		existing, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(glossary.ADRDir)))
 		if err != nil && !os.IsNotExist(err) {
 			return change{}, err
 		}
