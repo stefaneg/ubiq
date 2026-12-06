@@ -111,19 +111,17 @@ func (o Options) opening(w http.ResponseWriter, p person.Person, k batch.Key) (r
 
 // servePage serves the glossary page, as ubiq html renders it, with the Person's name and role. It reads the
 // Person's own View, or, for a Writer with a Batch whose request asks for it with ?on=default, the Default Branch
-// alone; the choice lives in the URL only. A Writer with a Batch gets the toggle between the two.
+// alone; the choice lives in the URL only. A Writer with a Batch gets the toggle between the two, and the badge and
+// its yellow dot from the Batch's state, even when its diff cannot be read.
 func (o Options) servePage(w http.ResponseWriter, r *http.Request) {
 	p := r.Context().Value(personKey{}).(person.Person)
 	k, _ := o.viewKey(p)
 	var shown *page.Batch
-	b, err := o.diffOf(p)
-	if err != nil {
-		fmt.Fprintf(o.Log, "read the diff of the Batch of %s: %s\n", label(p), err)
-	}
-	if b != nil {
-		shown = &page.Batch{Name: string(b.Key), OnDefault: r.URL.Query().Get("on") == "default", Diff: b.Diff}
-		if b.State.Conflicting() {
-			shown.Conflict = b.State.ConflictNote()
+	if b := o.loggedOwnBatchOf(p); b != nil {
+		shown = &page.Batch{Name: string(b.Key), OnDefault: r.URL.Query().Get("on") == "default",
+			Conflict: b.State.ConflictNote(), Diff: o.loggedDiffOf(p, b)}
+		if shown.Diff == nil {
+			shown.Note = unreadDiff
 		}
 		if shown.OnDefault {
 			k = batch.DefaultBranch

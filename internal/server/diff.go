@@ -21,16 +21,18 @@ const batchDescription = `Show how your Batch, your Changes a Maintainer has not
 	`fetch; while the Batch conflicts with the Default Branch, it compares the Batch with the point it last took in ` +
 	`the Default Branch, so it shows only your own Changes. A Reader, and a Writer with no Batch, are told so.`
 
-// batchDiff is a Writer's Batch, its state, and how it differs from the Default Branch.
-type batchDiff struct {
+// unreadDiff is what a Writer is told in place of their Batch's diff when the Server cannot read it.
+const unreadDiff = "The Server could not read how your Batch differs from the Default Branch; its log holds the reason."
+
+// ownBatch is a Writer's Batch and its state.
+type ownBatch struct {
 	Key   batch.Key
 	State batch.State
-	Diff  diff.Diff
 }
 
-// diffOf is p's Batch with its diff, read from the refs the clone last fetched or pushed, or nil when p has no Batch:
-// p is a Reader, p's email names no Batch, or the Batch would change nothing if merged.
-func (o Options) diffOf(p person.Person) (*batchDiff, error) {
+// ownBatchOf is p's Batch and its state, read once from the refs the clone last fetched or pushed, or nil when p has
+// no Batch: p is a Reader, p's email names no Batch, or the Batch would change nothing if merged.
+func (o Options) ownBatchOf(p person.Person) (*ownBatch, error) {
 	if o.Batches == nil {
 		return nil, nil
 	}
@@ -39,22 +41,40 @@ func (o Options) diffOf(p person.Person) (*batchDiff, error) {
 		return nil, nil
 	}
 	state, err := o.Batches.State(k)
-	if err != nil || state.None() {
-		return nil, err
-	}
-	before, err := glossary.LoadTree(o.Batches.Root(), string(state.Base))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the state of %s: %w", k, err)
 	}
-	after, err := glossary.LoadTree(o.Batches.Root(), string(state.Head))
-	if err != nil {
-		return nil, err
+	if state.None() {
+		return nil, nil
 	}
-	return &batchDiff{Key: k, State: state, Diff: diff.Between(before, after)}, nil
+	return &ownBatch{Key: k, State: state}, nil
 }
 
-// changing is how whoami counts the Terms and ADRs a Batch changes.
-func changing(d diff.Diff) string {
+// diffOf is how b differs from the Default Branch, read from the trees its state names.
+func (o Options) diffOf(b *ownBatch) (diff.Diff, error) {
+	before, err := glossary.LoadTree(o.Batches.Root(), string(b.State.Base))
+	if err != nil {
+		return diff.Diff{}, err
+	}
+	after, err := glossary.LoadTree(o.Batches.Root(), string(b.State.Head))
+	if err != nil {
+		return diff.Diff{}, err
+	}
+	return diff.Between(before, after), nil
+}
+
+// loggedDiffOf is diffOf for p, or nil when it cannot be read, which is logged.
+func (o Options) loggedDiffOf(p person.Person, b *ownBatch) *diff.Diff {
+	d, err := o.diffOf(b)
+	if err != nil {
+		fmt.Fprintf(o.Log, "read the diff of the Batch of %s: %s\n", label(p), err)
+		return nil
+	}
+	return &d
+}
+
+// counted is how whoami counts the Terms and ADRs a Batch changes.
+func counted(d diff.Diff) string {
 	return fmt.Sprintf("changing %s and %s", count(d.Terms(), "Term"), count(len(d.Recorded), "ADR"))
 }
 
@@ -75,9 +95,15 @@ func (o Options) addBatchTool(s *mcp.Server) {
 			if err != nil {
 				return nil, nil, err
 			}
-			b, err := o.diffOf(p)
+			b, err := o.ownBatchOf(p)
 			if err != nil {
 				return nil, nil, err
+			}
+			var d diff.Diff
+			if b != nil {
+				if d, err = o.diffOf(b); err != nil {
+					return nil, nil, err
+				}
 			}
 			var out strings.Builder
 			switch {
@@ -93,10 +119,10 @@ func (o Options) addBatchTool(s *mcp.Server) {
 					string(b.Key))
 			}
 			if b != nil {
-				if b.Diff.Empty() {
+				if d.Empty() {
 					out.WriteString("\nIt changes nothing in the Domain Model.\n")
 				} else {
-					diff.Write(&out, b.Diff)
+					diff.Write(&out, d)
 				}
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out.String()}}}, nil, nil

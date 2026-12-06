@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -67,6 +69,26 @@ func TestABatchWhoseChangesAreAllRevertedIsNoBatch(t *testing.T) {
 
 	text, _ := call(t, cs, "whoami", nil)
 	assert.Equal(t, whoamiAda, text)
+}
+
+func TestWhoamiAndThePageReadTheBatchsStateOncePerRequest(t *testing.T) {
+	url, _, _ := serveOrigin(t, glossarytest.Origin(t, glossarytest.Root(t)), ada)
+	cs := connect(t, url)
+	define(t, cs, "Digest", "A content hash.")
+	// git traces every command it runs, the Server's included, to traced.
+	traced := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE", traced)
+	merges := func(request func()) int {
+		t.Helper()
+		require.NoError(t, os.WriteFile(traced, nil, 0o644))
+		request()
+		text, err := os.ReadFile(traced)
+		require.NoError(t, err)
+		return strings.Count(string(text), "git merge-tree ")
+	}
+
+	assert.Equal(t, 1, merges(func() { call(t, cs, "whoami", nil) }), "whoami")
+	assert.Equal(t, 1, merges(func() { pageAs(t, url, "") }), "the page")
 }
 
 // noticed is text as it ends while the Batch conflicts.

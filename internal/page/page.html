@@ -435,11 +435,12 @@ const spansHtml = (spans, drop) => spans.filter(s => s.op !== drop).map(s => {
 }).join('');
 const was = (label, before, after) => before === after ? '' : `<div class="small"><span class="was">${label} before</span>${esc(before || 'none')}</div><div class="small"><span class="was">${label} after</span>${esc(after || 'none')}</div>`;
 function batchPage() {
-  const d = BATCH.diff, n = (xs => xs || []);
-  const defined = n(d.defined), revised = n(d.revised), removed = n(d.removed), recorded = n(d.recorded), statements = n(d.statements), findings = n(d.findings);
   let h = `<div class="card batch"><h2>Your Batch</h2><div class="muted small"><code>${esc(BATCH.name)}</code>: your Changes a Maintainer has not yet merged into the Default Branch.</div>`;
   h += BATCH.conflict ? `<div class="note conflict small">${esc(BATCH.conflict)} This is how the Batch differs from the point it last took in the Default Branch, so it holds only your own Changes.</div>`
     : `<p class="muted small">This is how merging it would change the Default Branch.</p>`;
+  if (!BATCH.diff) return h + `<p class="muted">${esc(BATCH.note)}</p></div>`;
+  const d = BATCH.diff, n = (xs => xs || []);
+  const defined = n(d.defined), revised = n(d.revised), removed = n(d.removed), recorded = n(d.recorded), statements = n(d.statements), findings = n(d.findings);
   const section = (title, xs, row) => xs.length ? `<h4>${title} (${xs.length})</h4>` + xs.map(row).join('') : '';
   h += section('Terms defined', defined, t => `<div class="note">${termRef(t.after)} <span class="muted small">${esc(t.context)}</span><div>${esc(textOf(t.after.definition))}</div>${avoidLine(t.after)}</div>`);
   h += section('Terms revised', revised, t => `<div class="note">${termRef(t.after)} <span class="muted small">${esc(t.context)}</span>`

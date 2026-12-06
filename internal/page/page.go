@@ -26,10 +26,11 @@ type shown struct {
 // reads the Default Branch alone rather than the Writer's own View, which the page's toggle switches, the hover text
 // of the badge's yellow dot while the Batch conflicts, and the Batch's diff, which the badge opens.
 type Batch struct {
-	Name      string    `json:"name"`
-	OnDefault bool      `json:"onDefault"`
-	Conflict  string    `json:"conflict,omitempty"` // empty unless the Batch conflicts with the Default Branch
-	Diff      diff.Diff `json:"diff"`
+	Name      string     `json:"name"`
+	OnDefault bool       `json:"onDefault"`
+	Conflict  string     `json:"conflict,omitempty"` // empty unless the Batch conflicts with the Default Branch
+	Diff      *diff.Diff `json:"diff"`               // nil when it could not be read
+	Note      string     `json:"note,omitempty"`     // shown in place of the diff
 }
 
 // Render embeds the model and its health findings as JSON in the page template.

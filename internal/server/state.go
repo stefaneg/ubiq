@@ -7,7 +7,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/stefaneg/ubiq/internal/batch"
 	"github.com/stefaneg/ubiq/internal/person"
 )
 
@@ -27,19 +26,21 @@ func (o Options) reportingBatch(p person.Person) mcp.Middleware {
 			if !ok || !isResult || err != nil {
 				return res, err
 			}
-			k, state, known := o.stateOf(p)
-			if !known || state.None() {
+			b := o.loggedOwnBatchOf(p)
+			if b == nil {
 				return res, err
 			}
 			var add strings.Builder
 			if call.Params.Name == "whoami" {
-				line := state.String()
-				if state.Open() {
-					line += o.changingOf(p)
+				line := b.State.String()
+				if b.State.Open() {
+					if d := o.loggedDiffOf(p, b); d != nil {
+						line += ", " + counted(*d)
+					}
 				}
-				fmt.Fprintf(&add, "batch: %s, %s\n", string(k), line)
+				fmt.Fprintf(&add, "batch: %s, %s\n", string(b.Key), line)
 			}
-			if state.Conflicting() {
+			if b.State.Conflicting() {
 				fmt.Fprintf(&add, "\n%s\n", conflictNotice)
 			}
 			if add.Len() > 0 {
@@ -50,35 +51,13 @@ func (o Options) reportingBatch(p person.Person) mcp.Middleware {
 	}
 }
 
-// stateOf is p's Batch and its state, and whether p has a Batch to tell of. A state git cannot read is logged and
-// told as none.
-func (o Options) stateOf(p person.Person) (batch.Key, batch.State, bool) {
-	if o.Batches == nil {
-		return batch.DefaultBranch, batch.State{}, false
-	}
-	k, err := o.batchOf(p)
+// loggedOwnBatchOf is ownBatchOf, with a state git cannot read logged and told as no Batch.
+func (o Options) loggedOwnBatchOf(p person.Person) *ownBatch {
+	b, err := o.ownBatchOf(p)
 	if err != nil {
-		return batch.DefaultBranch, batch.State{}, false
+		fmt.Fprintln(o.Log, err)
 	}
-	state, err := o.Batches.State(k)
-	if err != nil {
-		fmt.Fprintf(o.Log, "read the state of %s: %s\n", k, err)
-		return batch.DefaultBranch, batch.State{}, false
-	}
-	return k, state, true
-}
-
-// changingOf is how whoami counts the Terms and ADRs p's Batch changes, after a comma, or nothing when it cannot be
-// read, which is logged.
-func (o Options) changingOf(p person.Person) string {
-	b, err := o.diffOf(p)
-	if err != nil {
-		fmt.Fprintf(o.Log, "read the diff of the Batch of %s: %s\n", label(p), err)
-	}
-	if b == nil {
-		return ""
-	}
-	return ", " + changing(b.Diff)
+	return b
 }
 
 // appendText adds text to the end of the result's last text, on a line of its own.
