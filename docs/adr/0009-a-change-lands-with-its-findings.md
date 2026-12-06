@@ -7,3 +7,5 @@ and every Finding is already visible on the page and in `health`, so a gate woul
 work around the checker. A write refuses only for reasons the Domain Model cannot absorb: a Reader calling it, a
 define that names an existing Term or a revise or remove that names a missing one, an unknown Context, empty input,
 or a Batch in conflict with the default branch.
+
+The refusal for a Batch in conflict with the default branch is superseded by ADR 0011.

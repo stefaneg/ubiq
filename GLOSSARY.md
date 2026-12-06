@@ -153,19 +153,23 @@ _Avoid_: allowlist, ACL, permission, role mapping
 One accepted write to the **Domain Model** that an **Agent** makes for a **Person**, recorded as one commit.
 _Avoid_: edit, write, revision, update
 
+**Default Branch**:
+The branch of the repository that every **Batch** is merged into, and that every **Person** can read.
+_Avoid_: main, master, trunk
+
 **Batch**:
-One **Person**'s **Changes** on that **Person**'s own branch, awaiting a **Maintainer**'s merge into the default
-branch.
-_Avoid_: round, change set, pending changes
+One **Person**'s **Changes** on that **Person**'s own branch that a **Maintainer** has not yet merged into the
+**Default Branch**. A **Person** whose every **Change** is merged has no Batch.
+_Avoid_: round, change set, pending changes, outstanding changes
 
 **Maintainer**:
-A **Person** who commits to the default branch directly, and so is the one who merges each **Batch** into it. The
-repository, not ubiq, decides who that is.
+A **Person** who commits to the **Default Branch** directly, and so is the one who merges each **Batch** into it.
+The repository, not ubiq, decides who that is.
 _Avoid_: admin, owner, reviewer
 
 **View**:
-What one **Person** reads through the **Server**: the default branch, with that **Person**'s own **Batch** on top
-once it exists.
+What one **Person** reads through the **Server**: the **Default Branch** alone, or a **Writer**'s own **Batch** on
+top of it.
 _Avoid_: snapshot, read branch
 
 ## Relationships
@@ -174,6 +178,7 @@ _Avoid_: snapshot, read branch
   mention it.
 - The **Statements** under one heading that mention a name and name both **Contexts** that define it, typically
   **Context Relationships**, keep it from being an **Unmapped Name**.
-- A **Server** shows each **Person** their **View**: a **Writer**'s has their own **Batch** on top, so their
-  **Lookup** sees their own **Changes** before a **Maintainer** has merged them; a **Reader**'s is the default branch
-  alone, as is a **Writer**'s before their first **Change**.
+- A **Server** shows each **Person** their **View**: a **Writer** with a **Batch** reads it on top, so their
+  **Lookup** sees their own **Changes** before a **Maintainer** has merged them; a **Reader** reads the **Default
+  Branch** alone, as does a **Writer** with no **Batch**. On the page, a **Writer** with a **Batch** may choose the
+  **Default Branch** alone, and may see how their **Batch** differs from it.

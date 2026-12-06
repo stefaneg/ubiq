@@ -29,3 +29,5 @@ needed. The price is that no Person sees another's unmerged Changes through ubiq
 - Upgrading from ADR 0005: a Maintainer merges or deletes any open `ubiq/<n>` Batch first. The Server ignores branches
   that do not fit the scheme.
 - Origin stays the only source of truth, and the Server still never calls a forge API.
+
+The refusal of a Change while the Batch conflicts with the default branch is superseded by ADR 0011.
