@@ -3,7 +3,6 @@ package glossary
 import (
 	"fmt"
 	"path"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -25,21 +24,21 @@ type rawADR struct {
 	body        []string
 }
 
-// parseADRs reads docs/adr/*.md under root, then each context's own, from docs/adr beside its glossary. The root
+// parseADRs reads docs/adr/*.md at src's root, then each context's own, from docs/adr beside its glossary. The root
 // ADRs belong to the only context of a repository without a context map, and are system-wide otherwise. A missing
 // directory yields no ADRs.
-func parseADRs(root string, contexts []*rawContext) ([]rawADR, error) {
+func parseADRs(src source, contexts []*rawContext) ([]rawADR, error) {
 	rootContext := ""
 	if len(contexts) == 1 && path.Dir(contexts[0].path) == "." {
 		rootContext = contexts[0].key
 	}
-	out, err := parseADRDir(root, ADRDir, rootContext)
+	out, err := parseADRDir(src, ADRDir, rootContext)
 	if err != nil {
 		return nil, err
 	}
 	for _, rc := range contexts {
 		if dir := path.Dir(rc.path); dir != "." {
-			own, err := parseADRDir(root, path.Join(dir, ADRDir), rc.key)
+			own, err := parseADRDir(src, path.Join(dir, ADRDir), rc.key)
 			if err != nil {
 				return nil, err
 			}
@@ -49,18 +48,15 @@ func parseADRs(root string, contexts []*rawContext) ([]rawADR, error) {
 	return out, nil
 }
 
-// parseADRDir reads every *.md in dir, a slash-separated path relative to root.
-func parseADRDir(root, dir, context string) ([]rawADR, error) {
-	paths, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(dir), "*.md"))
-	sort.Strings(paths)
+// parseADRDir reads every *.md in dir, a path in src.
+func parseADRDir(src source, dir, context string) ([]rawADR, error) {
 	var out []rawADR
-	for _, p := range paths {
-		lines, err := readLines(p)
+	for _, rel := range src.markdown(dir) {
+		lines, err := readLines(src, rel)
 		if err != nil {
 			return nil, fmt.Errorf("read ADR: %w", err)
 		}
-		rel, _ := filepath.Rel(root, p)
-		a := rawADR{path: filepath.ToSlash(rel), context: context}
+		a := rawADR{path: rel, context: context}
 		for i, ln := range lines {
 			if m := reH.FindStringSubmatch(ln); m != nil && len(m[1]) == 1 && a.title == "" {
 				a.title = m[2]
@@ -69,7 +65,7 @@ func parseADRDir(root, dir, context string) ([]rawADR, error) {
 			}
 		}
 		if a.title == "" {
-			a.title = filepath.Base(p)
+			a.title = path.Base(rel)
 			a.body = lines
 		}
 		out = append(out, a)
