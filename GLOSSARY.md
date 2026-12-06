@@ -168,9 +168,6 @@ What one **Person** reads through the **Server**: the default branch, with that 
 once it exists.
 _Avoid_: snapshot, read branch
 
-**Smoke Test**:
-A throwaway **Change** a **Writer** makes after a **Server** is deployed, to see that a **Change** lands on their own **Batch** and that their next **Lookup** finds it.
-
 ## Relationships
 
 - A **Lookup** of a **Term** gives its **References** both ways, its **Co-mentions**, and the **Statements** that
