@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -142,6 +144,77 @@ func TestTwoWritersConcurrentChangesBothLand(t *testing.T) {
 	wg.Wait()
 	assert.Equal(t, "Define Term Digest", onOrigin(t, origin, "%s", adas))
 	assert.Equal(t, "Define Term Registry", onOrigin(t, origin, "%s", graces))
+}
+
+func TestManyWritersConcurrentChangesAllLandWhileOthersRead(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	writers := people{"bob": bob.p}
+	for i := range 6 {
+		name := fmt.Sprintf("w%d", i)
+		writers[name] = person.Person{Name: name, Email: name + "@example.com", Role: person.Writer}
+	}
+	url, _, _ := serveOrigin(t, origin, writers)
+	var wg sync.WaitGroup
+	for name := range writers {
+		cs := connectVia(t, url, onBehalfOf(name))
+		wg.Go(func() {
+			for i := range 3 {
+				if name == "bob" {
+					lookedUp(t, cs, "Tag")
+					continue
+				}
+				res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "define_term",
+					Arguments: map[string]any{"context": "Common", "name": fmt.Sprintf("Term%d", i), "definition": "A thing."}})
+				if assert.NoError(t, err) {
+					assert.False(t, res.IsError, "%s: %v", name, res.Content[0].(*mcp.TextContent).Text)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for name := range writers {
+		if name != "bob" {
+			assert.Equal(t, "Define Term Term2", onOrigin(t, origin, "%s", "ubiq/"+string(name)+"@example.com"))
+		}
+	}
+}
+
+func TestReadsOfAWritersBatchDoNotWaitOnAnotherWritersPush(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	url, root, _ := serveOrigin(t, origin, everyone)
+	asAda, asGrace := connectVia(t, url, onBehalfOf("ada")), connectVia(t, url, onBehalfOf("grace"))
+	define(t, asGrace, "Registry", "A server.")
+	// The Server's pre-push hook holds a push to Ada's Batch until the test releases it.
+	dir := t.TempDir()
+	pushing, release := filepath.Join(dir, "pushing"), filepath.Join(dir, "release")
+	glossarytest.WriteTree(t, root, map[string]string{".git/hooks/pre-push": "#!/bin/sh\n" +
+		"grep -q 'ada@' || exit 0\n" +
+		"touch '" + pushing + "'\n" +
+		"while [ ! -e '" + release + "' ]; do sleep 0.02; done\n"})
+	require.NoError(t, os.Chmod(filepath.Join(root, ".git/hooks/pre-push"), 0o755))
+
+	defined := make(chan string, 2)
+	go func() {
+		text, _ := call(t, asAda, "define_term", map[string]any{"context": "Common", "name": "Digest", "definition": "A hash."})
+		defined <- text
+	}()
+	require.Eventually(t, func() bool { _, err := os.Stat(pushing); return err == nil }, 10*time.Second, 10*time.Millisecond)
+	go func() {
+		text, _ := call(t, asGrace, "define_term", map[string]any{"context": "Common", "name": "Mirror", "definition": "A copy."})
+		defined <- text
+	}()
+	time.Sleep(300 * time.Millisecond) // Grace's Change is queued behind Ada's push by now
+
+	looked := make(chan string, 1)
+	go func() { looked <- lookedUp(t, asGrace, "Registry") }()
+	select {
+	case text := <-looked:
+		assert.Contains(t, text, "A server.")
+	case <-time.After(5 * time.Second):
+		t.Error("a read of Grace's Batch waits on Ada's push")
+	}
+	glossarytest.WriteTree(t, dir, map[string]string{"release": ""})
+	assert.Contains(t, <-defined+<-defined, "on the Batch "+adas+".")
 }
 
 func TestTheInstructionsNameTheBranchTheCallerReads(t *testing.T) {

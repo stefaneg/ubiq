@@ -36,9 +36,9 @@ type Repository struct {
 
 	log io.Writer
 
-	fetching sync.Mutex // one fetch at a time, since every view shares the clone's refs
-	mu       sync.Mutex // guards views
-	views    map[Key]*View
+	shared sync.Mutex // one git operation at a time that writes the clone's shared refs or worktree list
+	mu     sync.Mutex // guards views
+	views  map[Key]*View
 }
 
 // Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the default branch
@@ -79,7 +79,8 @@ func (k Key) String() string {
 }
 
 // View is one git worktree of the clone, kept on what its key names, with its own lock: a Change or Refresh holds
-// its view alone, and reads of other views go on.
+// its view alone, and reads of other views go on. A fetch or push holds the clone's shared refs too, and a Change or
+// Refresh fetches before it takes the view's lock, so that reads of the view do not wait on another view's push.
 type View struct {
 	repo *Repository
 	key  Key
@@ -139,6 +140,7 @@ func (r *Repository) View(key Key) (*View, error) {
 		return v, nil
 	}
 	v := &View{repo: r, key: key, root: filepath.Join(r.root, ".git", "views", url.PathEscape(string(key)))}
+	// Nobody reads a view before it is made, so it is locked while it waits for the clone's shared refs.
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	r.views[key] = v
@@ -149,7 +151,11 @@ func (r *Repository) View(key Key) (*View, error) {
 		r.mu.Unlock()
 		return nil, err
 	}
-	v.note(v.prepare())
+	err := r.fetch()
+	if err == nil {
+		err = v.update()
+	}
+	v.note(err)
 	return v, nil
 }
 
@@ -158,6 +164,8 @@ func (r *Repository) addWorktree(dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 		return nil
 	}
+	r.shared.Lock()
+	defer r.shared.Unlock()
 	if _, err := run(r.root, nil, "worktree", "prune"); err != nil {
 		return err
 	}
@@ -180,22 +188,26 @@ func (r *Repository) Refresh() {
 	}
 }
 
-// fetch fetches origin into the clone from dir, one fetch at a time.
-func (r *Repository) fetch(dir string) error {
-	r.fetching.Lock()
-	defer r.fetching.Unlock()
-	_, err := run(dir, nil, "fetch", "--quiet", "--prune", "origin")
+// fetch fetches origin into the clone, holding its shared refs.
+func (r *Repository) fetch() error {
+	r.shared.Lock()
+	defer r.shared.Unlock()
+	_, err := run(r.root, nil, "fetch", "--quiet", "--prune", "origin")
 	return err
 }
 
 // Root is the directory the view's files are checked out in.
 func (v *View) Root() string { return v.root }
 
-// Refresh prepares the view with no Change; see Repository.Refresh.
+// Refresh fetches origin and brings the view up to date with no Change; see Repository.Refresh.
 func (v *View) Refresh() {
+	err := v.repo.fetch()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.note(v.prepare())
+	if err == nil {
+		err = v.update()
+	}
+	v.note(err)
 }
 
 // Reading holds off every Change and Refresh of the view until release is called, so that a read of the view sees
@@ -228,8 +240,6 @@ func (v *View) Change(author Identity, apply func() (Commit, error)) (Landed, er
 	if v.key == DefaultBranch {
 		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the default branch.")
 	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
 	landed, err := v.land(author, apply)
 	var rejected *rejectedPush
 	if errors.As(err, &rejected) {
@@ -247,9 +257,15 @@ type rejectedPush struct{ err error }
 
 func (e *rejectedPush) Error() string { return e.err.Error() }
 
-// land prepares the view, runs apply and commits and pushes what it changed.
+// land fetches origin, then brings the view up to date, runs apply and commits and pushes what it changed, holding
+// the view.
 func (v *View) land(author Identity, apply func() (Commit, error)) (Landed, error) {
-	err := v.prepare()
+	err := v.repo.fetch()
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err == nil {
+		err = v.update()
+	}
 	v.note(err)
 	if err != nil {
 		return Landed{}, err
@@ -264,19 +280,24 @@ func (v *View) land(author Identity, apply func() (Commit, error)) (Landed, erro
 		v.discard()
 		return Landed{}, err
 	}
-	if _, err := v.git(nil, "push", "--quiet", "origin", "HEAD:refs/heads/"+string(v.key)); err != nil {
+	if err := v.push(); err != nil {
 		_, _ = v.git(nil, "reset", "--quiet", "--hard", "HEAD^")
 		return Landed{}, &rejectedPush{err: err}
 	}
 	return Landed{Batch: v.key, Commit: commit}, nil
 }
 
-// prepare fetches origin and checks out what the view's key names: for DefaultBranch, the default branch as origin
-// has it; for a Person's Batch, that Batch with the default branch merged in.
-func (v *View) prepare() error {
-	if err := v.repo.fetch(v.root); err != nil {
-		return err
-	}
+// push pushes the view's Batch to origin, holding the clone's shared refs.
+func (v *View) push() error {
+	v.repo.shared.Lock()
+	defer v.repo.shared.Unlock()
+	_, err := v.git(nil, "push", "--quiet", "origin", "HEAD:refs/heads/"+string(v.key))
+	return err
+}
+
+// update checks out what the view's key names, as the clone last fetched it: for DefaultBranch, the default branch as
+// origin has it; for a Person's Batch, that Batch with the default branch merged in.
+func (v *View) update() error {
 	main, err := v.defaultBranch()
 	if err != nil {
 		return err
