@@ -37,8 +37,9 @@ type Repository struct {
 	log io.Writer
 
 	shared sync.Mutex // one git operation at a time that writes the clone's shared refs or worktree list
-	mu     sync.Mutex // guards views
+	mu     sync.Mutex // guards views and main
 	views  map[Key]*View
+	main   string // the default branch's name, as defaultBranch last learned it from origin
 }
 
 // Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the default branch
@@ -373,7 +374,8 @@ func (v *View) mergeDefault(main string) error {
 	return &conflict{batch: v.key, main: main, files: strings.Fields(files)}
 }
 
-// defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it.
+// defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it, and
+// remembered for mainBranch.
 func (r *Repository) defaultBranch() (string, error) {
 	out, err := run(r.root, nil, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
@@ -382,6 +384,9 @@ func (r *Repository) defaultBranch() (string, error) {
 	for _, line := range strings.Split(out, "\n") {
 		if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
 			name, _, _ := strings.Cut(ref, "\t")
+			r.mu.Lock()
+			r.main = name
+			r.mu.Unlock()
 			return name, nil
 		}
 	}

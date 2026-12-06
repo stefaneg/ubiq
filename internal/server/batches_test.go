@@ -356,7 +356,7 @@ func TestAChangeWhileTheBatchConflictsLandsOnTheBatchAsOriginHasItAndAResolution
 	assert.NotContains(t, pageAs(t, url, ""), "<<<<<<<", "no merge is left half done")
 	text, isErr := call(t, cs, "define_term", map[string]any{"context": "Common", "name": "Digest", "definition": "A hash."})
 	assert.True(t, isErr)
-	assert.Equal(t, "The Term Digest already exists in Common.", text)
+	assert.Equal(t, noticed("The Term Digest already exists in Common."), text)
 	assert.Contains(t, define(t, cs, "Mirror", "A reflection."), "on the Batch "+adas+".")
 	assert.Contains(t, lookedUp(t, cs, "Mirror"), "A reflection.")
 
