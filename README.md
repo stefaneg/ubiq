@@ -174,11 +174,12 @@ line per request and per Change to stderr. The design is [docs/server.md](docs/s
 | `-assertion-keys <url>` | required unless `-person` | Where the proxy publishes the keys that sign its assertion. |
 | `-ca <file>` | system roots | Extra CA to trust when fetching the keys. |
 | `-writer-claim <name>` | `groups` | The Writer Rule's claim. |
-| `-writers <v,v,...>` | required | The Writer Rule's accepted values. |
+| `-writers <v,v,...>` | required | The Writer Rule's accepted values, or `*` alone: every Person is a Writer. |
+| `-batch-limit <n>` | `100` | The Batch Limit: the most Terms and ADRs one Batch may change. |
 | `-committer "Name <email>"` | `ubiq serve <ubiq@localhost>` | The Server's git identity, committer of every Change. |
 | `-person "Name <email>"` | off | Dev direct mode: every request is this Person, a Writer, with no proxy; loopback only. |
 
-It refuses to start when `-writers` is missing, when it has neither or both of `-assertion-keys` and `-person`, when
+It refuses to start when `-writers` is missing or mixes `*` with other values, when `-batch-limit` is below 1, when it has neither or both of `-assertion-keys` and `-person`, when
 `-person` is given with a `-listen` that is not loopback, or when `-origin` is missing, SSH or another scheme than
 HTTPS. To try it alone:
 

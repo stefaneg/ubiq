@@ -27,8 +27,11 @@ type Options struct {
 	Version string          // ubiq's version, told to MCP clients
 	People  person.Resolver // who each request is on behalf of
 	Writers person.WriterRule
-	Batches *batch.Repository // the views reads and Changes go through; a Server without one refuses every Change
-	Log     io.Writer         // one line per request and per Change
+	// BatchLimit is the most Terms and ADRs one Batch may change; a Change that would take a Batch past it is
+	// refused. Zero is no limit.
+	BatchLimit int
+	Batches    *batch.Repository // the views reads and Changes go through; a Server without one refuses every Change
+	Log        io.Writer         // one line per request and per Change
 }
 
 // New returns the Server's handler. A request whose Person cannot be resolved is answered 401, never as somebody

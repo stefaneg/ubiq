@@ -70,7 +70,9 @@ Person's subject, name, email and the claim the Writer Rule names. A request wit
 **Roles.** The Server itself tells a Writer from a Reader by the Writer Rule, one claim name and its accepted values
 from the Deployment's configuration, `groups` by default
 ([ADR 0008](adr/0008-the-server-enforces-the-writer-rule-itself.md)). A Person whose assertion carries the claim with
-an accepted value is a Writer; everyone else the Identity Provider admitted is a Reader. The proxy may add its own
+an accepted value is a Writer; everyone else the Identity Provider admitted is a Reader. A Writer Rule whose only
+value is `*` makes every Person with a valid assertion a Writer, whatever the claim holds or whether it is there,
+for a Deployment open to anyone the Identity Provider admits. The proxy may add its own
 policy as a second gate, but nothing relies on it. The Server never answers Maintainer: it cannot tell who may merge,
 so a Maintainer who logs in is a Writer or a Reader like anyone. The rule lives in the Deployment and not in the
 repository because the Server reads the Domain Model from Batches, and content must not govern its own
@@ -167,6 +169,7 @@ cleaning up calls `health`.
 - the Domain Model would no longer read after the Change;
 - the Writer has no Batch: their identity carries no email, or the email holds a character other than a letter, a
   digit, or one of `.`, `@`, `+`, `_` and `-`, or makes a name git refuses as a branch name;
+- the Batch would change more Terms and ADRs than the Batch Limit after the Change (see below);
 - origin refuses the Change's push twice (see below).
 
 Input alone decides the empty fields and the ADR title, so those are refused before the repository is locked or the
@@ -243,6 +246,15 @@ plain fast-forward on the same branch, and a new pull request shows only what is
 API, so a protected Default Branch is no concern of its. Against a local origin the whole fetch, merge, commit and
 push takes about a quarter of a second.
 
+**The Batch Limit.** A Deployment opened to every Person by `*` lets anyone write, so the Server holds each Batch
+to `-batch-limit` Terms and ADRs, 100 by default, whatever the Writer Rule. It counts them as `whoami` does, from the
+Batch's diff with the Default Branch after the Change: the Terms defined, revised and removed and the ADRs recorded,
+from the commit of the Default Branch the Batch last took in, so while the Batch conflicts only its own Changes count.
+A Change that would take the count past the limit is refused, naming the limit and the merge that clears it, and
+nothing lands; at the limit a Change to a Term the Batch already changes still lands. Commits are not counted, so a
+merge of any of the four kinds empties the diff and the Batch takes Changes again, and since the count comes from
+origin's refs a restart does not reset it. Reads are never limited.
+
 **Rejecting.** A Maintainer rejects a Batch by deleting its branch on origin. The Writer's next Change recreates it
 from the Default Branch, and the rejected Changes do not come back. To keep some of a Batch's Changes, the Maintainer
 pushes a revert of the others to the Writer's Batch instead.
@@ -269,7 +281,8 @@ side; the push credential is git's (next section).
 | `-assertion-keys <url>` | required unless `-person` | Where the proxy publishes the keys that sign its assertion. |
 | `-ca <file>` | empty, system roots | Extra CA to trust when fetching the keys. Dev passes `dev/certs/ca.pem`. |
 | `-writer-claim <name>` | `groups` | The Writer Rule's claim. |
-| `-writers <v,v,...>` | required | The Writer Rule's accepted values. |
+| `-writers <v,v,...>` | required | The Writer Rule's accepted values, or `*` alone, which makes every Person a Writer. |
+| `-batch-limit <n>` | `100` | The Batch Limit: the most Terms and ADRs one Batch may change. |
 | `-committer "Name <email>"` | `ubiq serve <ubiq@localhost>` | The Server's git identity, committer of every Change. Set to the push account. |
 | `-person "Name <email>"` | off | Dev direct mode: a fixed Person who is a Writer, no assertion verification. |
 
@@ -285,6 +298,7 @@ ExecStart=/usr/local/bin/ubiq serve \
 ```
 
 The Server **refuses to start** when `-writers` is missing (missing means nobody may write, not that everyone may),
+when it mixes `*` with other values, when `-batch-limit` is below 1,
 when neither or both of `-assertion-keys` and `-person` are given, when `-person` is given and `-listen` is not a
 loopback address, or when `-origin` is an SSH URL. Logging is one line per request and per Change to stderr, with no
 flags; journald keeps it under systemd, Docker in development.

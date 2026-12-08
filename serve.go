@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,7 +29,8 @@ func runServe(args []string, status io.Writer) error {
 	keys := fs.String("assertion-keys", "", "URL of the keys that sign the proxy's assertion (required unless -person)")
 	ca := fs.String("ca", "", "extra CA certificate file to trust when fetching the assertion keys")
 	claim := fs.String("writer-claim", "groups", "the Writer Rule's claim")
-	writers := fs.String("writers", "", "the Writer Rule's accepted values, comma-separated (required)")
+	writers := fs.String("writers", "", "the Writer Rule's accepted values, comma-separated, or * alone for every Person (required)")
+	limit := fs.Int("batch-limit", 100, "the most Terms and ADRs one Batch may change")
 	committer := fs.String("committer", "ubiq serve <ubiq@localhost>", `the Server's git identity, "Name <email>"`)
 	fixed := fs.String("person", "", `dev direct mode: every request is this Writer, "Name <email>", on loopback only`)
 	if err := fs.Parse(args); err != nil {
@@ -37,6 +39,14 @@ func runServe(args []string, status io.Writer) error {
 	accepted := values(*writers)
 	if len(accepted) == 0 {
 		return errors.New("ubiq serve: -writers is missing, so nobody may write; name the Writer Rule's accepted values.")
+	}
+	if len(accepted) > 1 && slices.Contains(accepted, person.Everyone) {
+		return fmt.Errorf("ubiq serve: -writers %q mixes * with other values; * stands alone, making every Person "+
+			"a Writer.", *writers)
+	}
+	if *limit < 1 {
+		return fmt.Errorf("ubiq serve: -batch-limit %d is below 1, so no Batch could take a Change; give 1 or more.",
+			*limit)
 	}
 	switch {
 	case *keys == "" && *fixed == "":
@@ -77,7 +87,8 @@ func runServe(args []string, status io.Writer) error {
 			repo.Refresh()
 		}
 	}()
-	h := server.New(server.Options{Root: abs, Version: version(), People: people, Writers: rule, Batches: repo, Log: status})
+	h := server.New(server.Options{Root: abs, Version: version(), People: people, Writers: rule, BatchLimit: *limit,
+		Batches: repo, Log: status})
 	return http.Serve(l, h)
 }
 

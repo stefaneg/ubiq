@@ -239,6 +239,18 @@ func (v *View) Reading() (release func()) {
 	return v.mu.RUnlock
 }
 
+// TookIn is the commit of the Default Branch the view last took in, as the clone last fetched it: the Default Branch
+// itself once merged in, or, while the Batch conflicts with it, where the Batch last merged it. A Batch's diff is
+// read from there, so it holds only the Batch's own Changes.
+func (v *View) TookIn() (Treeish, error) {
+	name, err := v.repo.defaultBranch()
+	if err != nil {
+		return "", err
+	}
+	base, err := v.git(nil, "merge-base", "HEAD", "origin/"+name)
+	return Treeish(base), err
+}
+
 // note logs why the view could not be prepared, unless it logged the same reason last time.
 func (v *View) note(err error) {
 	reason := ""
