@@ -11,7 +11,8 @@ idp_client_id     = "0000000000-xxxxxxxx.apps.googleusercontent.com"
 idp_client_secret = "GOCSPX-xxxxxxxx"
 
 writer_claim = "email"
-writers      = ["you@example.com"]
+writers      = ["you@example.com"] # or ["*"] alone: every Person the Identity Provider admits is a Writer
+# batch_limit = 100                # the most Terms and ADRs one Batch may change
 
 # GitHub: a machine account that is a collaborator on the one repository, with a fine-grained token, contents read and write.
 origin       = "https://github.com/example/handbook.git"

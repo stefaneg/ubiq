@@ -177,6 +177,30 @@ func Write(w io.Writer, findings []Finding) {
 	}
 }
 
+// Introduced is the Findings in after that before did not have. Lines move, so a Term's Finding is matched by rule
+// and Term id, and an Unresolved Phrase by phrase, file and where it is.
+func Introduced(before, after []Finding) []Finding {
+	seen := map[string]bool{}
+	for _, f := range before {
+		seen[findingKey(f)] = true
+	}
+	var out []Finding
+	for _, f := range after {
+		if !seen[findingKey(f)] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// findingKey is what tells f apart from the Findings of other Terms and phrases, whatever line it is on.
+func findingKey(f Finding) string {
+	if f.Term != "" {
+		return f.Rule + "|" + f.Term
+	}
+	return f.Rule + "|" + f.Path + "|" + f.Note + "|" + f.Name
+}
+
 // Summary counts findings per rule in the page's rule order.
 func Summary(findings []Finding, terms int) string {
 	counts := map[string]int{}

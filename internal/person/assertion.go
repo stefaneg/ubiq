@@ -19,14 +19,21 @@ import (
 const AssertionHeader = "X-Pomerium-Jwt-Assertion"
 
 // WriterRule tells a Writer from a Reader: one claim of the proxy's assertion and the values it accepts. A claim that
-// is a list matches when any element is accepted, a string claim when it equals one.
+// is a list matches when any element is accepted, a string claim when it equals one. Everyone alone as the values
+// accepts every Person, whatever the claim holds.
 type WriterRule struct {
 	Claim  string
 	Values []string
 }
 
+// Everyone is the value a WriterRule accepts alone to make every Person a Writer.
+const Everyone = "*"
+
 // Role is Writer when claims satisfy the rule and Reader otherwise; never Maintainer.
 func (r WriterRule) Role(claims map[string]any) Role {
+	if slices.Equal(r.Values, []string{Everyone}) {
+		return Writer
+	}
 	switch v := claims[r.Claim].(type) {
 	case string:
 		if slices.Contains(r.Values, v) {

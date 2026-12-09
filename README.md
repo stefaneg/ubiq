@@ -158,8 +158,13 @@ the MCP streamable transport at `/mcp`. Every request is on behalf of a Person t
 none is answered `401`. A Writer's Agent may also call `define_term`: the Term lands at once as a commit authored by
 the Person on their own Batch, the branch `ubiq/<email>` on origin, which a Maintainer merges by hand or rejects by
 deleting it. The Server clones origin into `-root` on first start and reuses the clone after. A Writer reads the
-default branch with their own Batch on top once origin has it, and anyone else the default branch alone; the
-instructions name the branch the caller reads. It logs one line per request and per Change to stderr. The design is [docs/server.md](docs/server.md).
+Default Branch with their own Batch on top once origin has it, and anyone else the Default Branch alone; the
+instructions name the branch the caller reads. `whoami` tells a Writer whether their Batch is open or conflicts with
+the Default Branch, the Server-only read tool `batch` gives how their Batch differs from the Default Branch, and
+while it conflicts every tool's result ends with a notice saying so. On the page, a Writer with a Batch sees a
+**Batch** badge that opens its diff, with a yellow dot while it conflicts, and can switch to reading the Default
+Branch alone, as a Reader does, with `?on=default` in the URL; MCP always reads the Writer's own View. It logs one
+line per request and per Change to stderr. The design is [docs/server.md](docs/server.md).
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -169,13 +174,14 @@ instructions name the branch the caller reads. It logs one line per request and 
 | `-assertion-keys <url>` | required unless `-person` | Where the proxy publishes the keys that sign its assertion. |
 | `-ca <file>` | system roots | Extra CA to trust when fetching the keys. |
 | `-writer-claim <name>` | `groups` | The Writer Rule's claim. |
-| `-writers <v,v,...>` | required | The Writer Rule's accepted values. |
+| `-writers <v,v,...>` | required | The Writer Rule's accepted values, or `*` alone: every Person is a Writer. |
+| `-batch-limit <n>` | `100` | The Batch Limit: the most Terms and ADRs one Batch may change. |
 | `-committer "Name <email>"` | `ubiq serve <ubiq@localhost>` | The Server's git identity, committer of every Change. |
 | `-person "Name <email>"` | off | Dev direct mode: every request is this Person, a Writer, with no proxy; loopback only. |
 
-It refuses to start when `-writers` is missing, when it has neither or both of `-assertion-keys` and `-person`, when
-`-person` is given with a `-listen` that is not loopback, or when `-origin` is missing, SSH or another scheme than
-HTTPS. To try it alone:
+It refuses to start when `-writers` is missing or mixes `*` with other values, when `-batch-limit` is below 1, when
+it has neither or both of `-assertion-keys` and `-person`, when `-person` is given with a `-listen` that is not
+loopback, or when `-origin` is missing, SSH or another scheme than HTTPS. To try it alone:
 
 ```sh
 ubiq serve -root /tmp/handbook -origin /path/to/handbook.git -writers dev -person "Ada Lovelace <ada@example.com>"

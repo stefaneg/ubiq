@@ -159,7 +159,7 @@ func Load(t *testing.T) *glossary.Model {
 	return model
 }
 
-// Origin makes a bare repository in a temp dir whose default branch, main, holds one commit of the files under root,
+// Origin makes a bare repository in a temp dir whose Default Branch, main, holds one commit of the files under root,
 // and returns its path: an origin for the Server to clone. Run it with git's user and system config shut out, as
 // Isolate does.
 func Origin(t *testing.T, root string) string {
