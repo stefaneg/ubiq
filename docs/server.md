@@ -3,7 +3,7 @@
 `ubiq serve` runs the Server: one long-running process that serves the glossary page and the MCP tools over HTTP for one
 repository, with reads and writes. Every caller is a Person an external OpenID Connect provider has identified, and
 every write is a Change: one commit, authored as that Person, in a clone the Server owns. This document is the design
-as decided; the hard-to-reverse choices are ADRs 0006 to 0011 in [adr](adr), and the words are Terms in
+as decided; the hard-to-reverse choices are ADRs 0006 to 0012 in [adr](adr), and the words are Terms in
 [GLOSSARY.md](../GLOSSARY.md). Where the three disagree, the ADR wins over this document, and the Glossary wins on
 what a word means.
 
@@ -71,8 +71,9 @@ Person's subject, name, email and the claim the Writer Rule names. A request wit
 from the Deployment's configuration, `groups` by default
 ([ADR 0008](adr/0008-the-server-enforces-the-writer-rule-itself.md)). A Person whose assertion carries the claim with
 an accepted value is a Writer; everyone else the Identity Provider admitted is a Reader. A Writer Rule whose only
-value is `*` makes every Person with a valid assertion a Writer, whatever the claim holds or whether it is there,
-for a Deployment open to anyone the Identity Provider admits. The proxy may add its own
+value is `*` makes every Person with a valid assertion a Writer, whatever the claim holds or whether it is there, for
+a Deployment open to anyone the Identity Provider admits, held back by the Batch Limit
+([ADR 0012](adr/0012-a-writer-rule-of-star-admits-every-person-held-to-a-batch-limit.md)). The proxy may add its own
 policy as a second gate, but nothing relies on it. The Server never answers Maintainer: it cannot tell who may merge,
 so a Maintainer who logs in is a Writer or a Reader like anyone. The rule lives in the Deployment and not in the
 repository because the Server reads the Domain Model from Batches, and content must not govern its own
@@ -246,14 +247,14 @@ plain fast-forward on the same branch, and a new pull request shows only what is
 API, so a protected Default Branch is no concern of its. Against a local origin the whole fetch, merge, commit and
 push takes about a quarter of a second.
 
-**The Batch Limit.** A Deployment opened to every Person by `*` lets anyone write, so the Server holds each Batch
-to `-batch-limit` Terms and ADRs, 100 by default, whatever the Writer Rule. It counts them as `whoami` does, from the
-Batch's diff with the Default Branch after the Change: the Terms defined, revised and removed and the ADRs recorded,
-from the commit of the Default Branch the Batch last took in, so while the Batch conflicts only its own Changes count.
-A Change that would take the count past the limit is refused, naming the limit and the merge that clears it, and
-nothing lands; at the limit a Change to a Term the Batch already changes still lands. Commits are not counted, so a
-merge of any of the four kinds empties the diff and the Batch takes Changes again, and since the count comes from
-origin's refs a restart does not reset it. Reads are never limited.
+**The Batch Limit.** A Deployment opened to every Person by `*` lets any Person make Changes, so the Server holds each
+Batch to `-batch-limit` Terms and ADRs, 100 by default, whatever the Writer Rule. It counts them as `whoami` does, from
+the Batch's diff with the Default Branch after the Change: the Terms defined, revised and removed and the ADRs recorded,
+from the commit of the Default Branch the Batch last took in, so while the Batch conflicts only its own Changes count. A
+Change that would take the count past the limit, and raise it, is refused, naming the limit and the merge that clears
+it, and nothing lands; a Change that raises no count, such as revising a Term the Batch already changes, lands even
+above a limit lowered since. Commits are not counted, so a merge of any of the four kinds empties the diff and the Batch
+takes Changes again, and since the count comes from origin's refs a restart does not reset it. Reads are never limited.
 
 **Rejecting.** A Maintainer rejects a Batch by deleting its branch on origin. The Writer's next Change recreates it
 from the Default Branch, and the rejected Changes do not come back. To keep some of a Batch's Changes, the Maintainer
@@ -297,11 +298,10 @@ ExecStart=/usr/local/bin/ubiq serve \
   -committer "ubiq-bot <ubiq-bot@example.com>"
 ```
 
-The Server **refuses to start** when `-writers` is missing (missing means nobody may write, not that everyone may),
-when it mixes `*` with other values, when `-batch-limit` is below 1,
-when neither or both of `-assertion-keys` and `-person` are given, when `-person` is given and `-listen` is not a
-loopback address, or when `-origin` is an SSH URL. Logging is one line per request and per Change to stderr, with no
-flags; journald keeps it under systemd, Docker in development.
+The Server **refuses to start** when `-writers` is missing (missing means nobody may write, not that everyone may), when
+it mixes `*` with other values, when `-batch-limit` is below 1, when neither or both of `-assertion-keys` and `-person`
+are given, when `-person` is given and `-listen` is not a loopback address, or when `-origin` is an SSH URL. Logging is
+one line per request and per Change to stderr, with no flags; journald keeps it under systemd, Docker in development.
 
 **Dev direct mode.** With `-person` the Server runs alone, without a proxy, and every request is that Person, a
 Writer; `-origin` is still required and points at a local bare repository. It exists so a developer can exercise reads
@@ -351,10 +351,10 @@ the repository has releases; the Server's unit, the Pomerium configuration templ
 never built on the instance.
 
 **Terraform** places one instance: an Elastic IP, a security group with ports 80 and 443 in and nothing else, an
-instance role with SSM Session Manager (no SSH, no key pair, port 22 closed), and user-data rendered from variables
-that lands as `/etc/ubiq/provision.env`: domain, Identity Provider issuer and client id and secret, Writer claim and
-values, origin URL, push account and token, committer. First boot renders Pomerium's configuration from it, generates
-the shared and cookie secrets, writes the `ubiq` user's credentials, and starts both units. The clone is at
+instance role with SSM Session Manager (no SSH, no key pair, port 22 closed), and user-data rendered from variables that
+lands as `/etc/ubiq/provision.env`: domain, Identity Provider issuer and client id and secret, Writer claim and values,
+Batch Limit, origin URL, push account and token, committer. First boot renders Pomerium's configuration from it,
+generates the shared and cookie secrets, writes the `ubiq` user's credentials, and starts both units. The clone is at
 `/var/lib/ubiq/repo`. Terraform state is local and gitignored.
 
 **The `domain` variable** has two modes. Empty, Terraform derives `<eip-with-dashes>.sslip.io`, free public DNS under
@@ -408,6 +408,7 @@ origin is a local bare repository seeded from the developer's checkout.
 | [0009 A Change lands with its Findings](adr/0009-a-change-lands-with-its-findings.md) | Findings warn; a closed refusal list. |
 | [0010 Each Person's Changes land on their own Batch](adr/0010-each-persons-changes-land-on-their-own-batch.md) | A Batch per Person, merged or rejected by a Maintainer by hand. |
 | [0011 A Batch in conflict still takes Changes](adr/0011-a-batch-in-conflict-still-takes-changes.md) | A Change lands on a conflicting Batch without the Default Branch; no refusal. |
+| [0012 A Writer Rule of `*` admits every Person, held to a Batch Limit](adr/0012-a-writer-rule-of-star-admits-every-person-held-to-a-batch-limit.md) | An open Deployment; each Batch held to a number of Terms and ADRs, not commits. |
 
 The Terms Server, Deployment, Identity Provider, Person, Agent, Reader, Writer, Writer Rule, Change, Batch and
 Maintainer are in [GLOSSARY.md](../GLOSSARY.md) under Serving, People and Changes. The proxy, its assertion, the

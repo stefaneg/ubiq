@@ -179,9 +179,9 @@ line per request and per Change to stderr. The design is [docs/server.md](docs/s
 | `-committer "Name <email>"` | `ubiq serve <ubiq@localhost>` | The Server's git identity, committer of every Change. |
 | `-person "Name <email>"` | off | Dev direct mode: every request is this Person, a Writer, with no proxy; loopback only. |
 
-It refuses to start when `-writers` is missing or mixes `*` with other values, when `-batch-limit` is below 1, when it has neither or both of `-assertion-keys` and `-person`, when
-`-person` is given with a `-listen` that is not loopback, or when `-origin` is missing, SSH or another scheme than
-HTTPS. To try it alone:
+It refuses to start when `-writers` is missing or mixes `*` with other values, when `-batch-limit` is below 1, when
+it has neither or both of `-assertion-keys` and `-person`, when `-person` is given with a `-listen` that is not
+loopback, or when `-origin` is missing, SSH or another scheme than HTTPS. To try it alone:
 
 ```sh
 ubiq serve -root /tmp/handbook -origin /path/to/handbook.git -writers dev -person "Ada Lovelace <ada@example.com>"

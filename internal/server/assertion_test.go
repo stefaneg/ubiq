@@ -235,7 +235,7 @@ func TestWhoamiAnswersThePersonFromTheAssertion(t *testing.T) {
 
 func TestAWriterRuleOfStarMakesEveryPersonAWriterWhateverTheClaimHolds(t *testing.T) {
 	key := newSigningKey(t, "k1")
-	everyone := person.WriterRule{Claim: "groups", Values: []string{"*"}}
+	everyone := person.WriterRule{Claim: "groups", Values: []string{person.Everyone}}
 	url, _ := serve(t, glossarytest.Root(t), verifier(t, newKeyServer(t, false, key), everyone))
 	for _, extra := range []map[string]any{{"groups": []string{"staff"}}, {"groups": "staff"}, {}} {
 		_, body := getAs(t, url+"/", key.sign(t, claims(extra)))

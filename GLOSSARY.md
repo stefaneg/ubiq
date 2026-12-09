@@ -166,7 +166,7 @@ _Avoid_: round, change set, pending changes, outstanding changes
 **Batch Limit**:
 The most **Terms** and **ADRs** a **Deployment** lets one **Batch** change before it refuses that **Writer**'s next
 **Change**.
-_Avoid_: cap, quota, rate limit
+_Avoid_: cap, quota
 
 **Maintainer**:
 A **Person** who commits to the **Default Branch** directly, and so is the one who merges each **Batch** into it.

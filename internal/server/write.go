@@ -12,7 +12,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/stefaneg/ubiq/internal/batch"
-	"github.com/stefaneg/ubiq/internal/diff"
 	"github.com/stefaneg/ubiq/internal/glossary"
 	"github.com/stefaneg/ubiq/internal/health"
 	"github.com/stefaneg/ubiq/internal/layout"
@@ -201,7 +200,7 @@ func (o Options) land(a author, tool string, valid error, run func(root string, 
 			return batch.Commit{}, fmt.Errorf("The Domain Model would no longer read after the Change %q: %s.", c.subject, err)
 		}
 		l.introduced = health.Introduced(health.Check(before), health.Check(l.after))
-		if err := o.withinLimit(v, a.batch, l.after); err != nil {
+		if err := o.withinLimit(v, a.batch, before, l.after); err != nil {
 			return batch.Commit{}, err
 		}
 		return batch.Commit{Subject: c.subject, Paths: paths}, nil
@@ -212,28 +211,6 @@ func (o Options) land(a author, tool string, valid error, run func(root string, 
 	l.Landed = at
 	fmt.Fprintf(o.Log, "Change %s %s by %s: %s on %s\n", tool, c.named, label(a.Person), at.Commit, string(at.Batch))
 	return l, nil
-}
-
-// withinLimit refuses a Change that would take the Batch k past the Batch Limit, counting the Terms and ADRs its diff
-// would hold with after as its Domain Model, from the commit of the Default Branch the view v last took in.
-func (o Options) withinLimit(v *batch.View, k batch.Key, after *glossary.Model) error {
-	if o.BatchLimit == 0 {
-		return nil
-	}
-	base, err := v.TookIn()
-	if err != nil {
-		return err
-	}
-	before, err := glossary.LoadTree(o.Batches.Root(), string(base))
-	if err != nil {
-		return err
-	}
-	if d := diff.Between(before, after); d.Terms()+len(d.Recorded) > o.BatchLimit {
-		return errors.New(prose.Sentence(fmt.Sprintf("%s would change more than %d Terms and ADRs, this Server's "+
-			"Batch Limit, so the Change did not land; the Batch takes Changes again once a Maintainer merges it", k,
-			o.BatchLimit)))
-	}
-	return nil
 }
 
 // answer is a write tool's answer: what it did, with the commit and the Batch, then body, the Term or ADR as it now

@@ -29,7 +29,8 @@ func runServe(args []string, status io.Writer) error {
 	keys := fs.String("assertion-keys", "", "URL of the keys that sign the proxy's assertion (required unless -person)")
 	ca := fs.String("ca", "", "extra CA certificate file to trust when fetching the assertion keys")
 	claim := fs.String("writer-claim", "groups", "the Writer Rule's claim")
-	writers := fs.String("writers", "", "the Writer Rule's accepted values, comma-separated, or * alone for every Person (required)")
+	writers := fs.String("writers", "", "the Writer Rule's accepted values, comma-separated, or * alone "+
+		"for every Person (required)")
 	limit := fs.Int("batch-limit", 100, "the most Terms and ADRs one Batch may change")
 	committer := fs.String("committer", "ubiq serve <ubiq@localhost>", `the Server's git identity, "Name <email>"`)
 	fixed := fs.String("person", "", `dev direct mode: every request is this Writer, "Name <email>", on loopback only`)

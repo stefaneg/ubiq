@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/stefaneg/ubiq/internal/glossary"
 	"github.com/stefaneg/ubiq/internal/mcpserver"
 	"github.com/stefaneg/ubiq/internal/person"
+	"github.com/stefaneg/ubiq/internal/prose"
 )
 
 const batchDescription = `Show how your Batch, your Changes a Maintainer has not yet merged, differs from the ` +
@@ -80,6 +82,31 @@ func (o Options) loggedDiffOf(p person.Person, b *ownBatch) *diff.Diff {
 		return nil
 	}
 	return &d
+}
+
+// withinLimit refuses a Change that would take the Batch k past the Batch Limit: one after which its diff would count
+// more Terms and ADRs than the limit, and more than before it, so that a Change that raises no count lands even above
+// a lowered limit. The diff is read from the commit of the Default Branch the view v last took in, as whoami's is,
+// to before and after, the Domain Model on either side of the Change.
+func (o Options) withinLimit(v *batch.View, k batch.Key, before, after *glossary.Model) error {
+	if o.BatchLimit == 0 {
+		return nil
+	}
+	base, err := v.TookIn()
+	if err != nil {
+		return err
+	}
+	took, err := glossary.LoadTree(o.Batches.Root(), string(base))
+	if err != nil {
+		return err
+	}
+	n := diff.Between(took, after).Counted()
+	if n <= o.BatchLimit || n <= diff.Between(took, before).Counted() {
+		return nil
+	}
+	return errors.New(prose.Sentence(fmt.Sprintf("%s would change more Terms and ADRs than this Server's Batch "+
+		"Limit of %d, so the Change did not land; the Batch takes Changes again once a Maintainer merges it", k,
+		o.BatchLimit)))
 }
 
 // counted is how whoami counts the Terms and ADRs a Batch changes.

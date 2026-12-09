@@ -25,8 +25,8 @@ func serveLimited(t *testing.T, origin string, limit int) string {
 
 // overLimit is the refusal of a Change that would take Ada's Batch past the Batch Limit limit.
 func overLimit(limit int) string {
-	return fmt.Sprintf("The Batch %s would change more than %d Terms and ADRs, this Server's Batch Limit, so the "+
-		"Change did not land; the Batch takes Changes again once a Maintainer merges it.", adas, limit)
+	return fmt.Sprintf("The Batch %s would change more Terms and ADRs than this Server's Batch Limit of %d, so "+
+		"the Change did not land; the Batch takes Changes again once a Maintainer merges it.", adas, limit)
 }
 
 func TestAChangeThatWouldTakeTheBatchPastTheLimitIsRefusedAndNothingLands(t *testing.T) {
@@ -78,6 +78,21 @@ func TestTheLimitHoldsForANewServerOnTheSameOrigin(t *testing.T) {
 
 	text, isErr := call(t, connect(t, serveLimited(t, origin, 1)), "define_term",
 		map[string]any{"context": "Common", "name": "Registry", "definition": "A server."})
+	assert.True(t, isErr)
+	assert.Equal(t, overLimit(1), text)
+}
+
+func TestAboveALoweredLimitAChangeThatDoesNotRaiseTheCountLands(t *testing.T) {
+	origin := glossarytest.Origin(t, glossarytest.Root(t))
+	cs := connect(t, serveLimited(t, origin, 2))
+	define(t, cs, "Digest", "A content hash.")
+	define(t, cs, "Registry", "A server.")
+	cs = connect(t, serveLimited(t, origin, 1))
+
+	text, isErr := call(t, cs, "revise_term", map[string]any{"context": "Common", "name": "Digest",
+		"definition": "A hash of an image's content."})
+	assert.False(t, isErr, text)
+	text, isErr = call(t, cs, "record_adr", map[string]any{"title": "Pin Images by digest", "text": "Tags move."})
 	assert.True(t, isErr)
 	assert.Equal(t, overLimit(1), text)
 }

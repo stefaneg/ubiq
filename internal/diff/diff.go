@@ -101,6 +101,9 @@ func (d Diff) Empty() bool {
 // Terms is how many Terms d defines, revises or removes.
 func (d Diff) Terms() int { return len(d.Defined) + len(d.Revised) + len(d.Removed) }
 
+// Counted is how many Terms and ADRs d changes, what a Batch Limit holds a Batch to.
+func (d Diff) Counted() int { return d.Terms() + len(d.Recorded) }
+
 // revised tells whether the Term a reads otherwise than b: its definition, Avoided Words or Cluster.
 func revised(b, a *glossary.Term) bool {
 	return glossary.PlainText(b.Definition) != glossary.PlainText(a.Definition) || b.Avoid != a.Avoid ||
