@@ -13,7 +13,7 @@ ExecStart=/usr/local/bin/ubiq serve \
   -root /var/lib/ubiq/repo \
   -origin "@ORIGIN@" \
   -assertion-keys "https://authenticate.@DOMAIN@/.well-known/pomerium/jwks.json" \
-  -writer-claim "@WRITER_CLAIM@" -writers "@WRITERS@" \
+  -writer-claim "@WRITER_CLAIM@" -writers "@WRITERS@" -batch-limit "@BATCH_LIMIT@" \
   -committer "@COMMITTER@"
 Restart=always
 RestartSec=5

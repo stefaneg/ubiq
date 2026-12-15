@@ -44,7 +44,9 @@ The instance goes in the region's default VPC.
 2. **The Identity Provider's OAuth client**, a confidential web client whose redirect URI is the callback URL. For
    Google: Cloud console, APIs & Services, Credentials, OAuth client ID of type Web application; the issuer is
    `https://accounts.google.com`, and since Google sends no `groups` the Writer Rule is `writer_claim = "email"` with
-   `writers` the Writers' addresses. Put the client id and secret and the Writer Rule in `terraform.tfvars`.
+   `writers` the Writers' addresses, or `["*"]` alone to make every Person a Writer, each Batch then held to
+   `batch_limit` Terms and ADRs (100 by default). Put the client id and secret and the Writer Rule in
+   `terraform.tfvars`.
 
 3. **The push credential**, scoped to the one repository, with the longest lifetime the host allows and a calendar
    reminder for its expiry:

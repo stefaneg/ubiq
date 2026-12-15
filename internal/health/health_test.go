@@ -123,3 +123,26 @@ func TestCheckReportsARelationshipLabelNamingNoContext(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, Check(model), Finding{Path: "GLOSSARY-MAP.md", Rule: "unresolved", Name: "Integrations", Note: "Relationships"})
 }
+
+func TestIntroducedTellsTermsOfTheSameNameInTwoContextsApart(t *testing.T) {
+	before := []Finding{
+		{Path: "GLOSSARY.md", Line: 5, Rule: "long", Name: "Order", Note: "3 sentences", Term: "shop/order"},
+	}
+	after := []Finding{
+		{Path: "GLOSSARY.md", Line: 7, Rule: "long", Name: "Order", Note: "3 sentences", Term: "shop/order"},
+		{Path: "billing/GLOSSARY.md", Line: 3, Rule: "long", Name: "Order", Note: "3 sentences", Term: "billing/order"},
+	}
+	assert.Equal(t, after[1:], Introduced(before, after))
+}
+
+func TestIntroducedTellsUnresolvedPhrasesApartByFileAndWhere(t *testing.T) {
+	before := []Finding{
+		{Path: "GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Relationships"},
+	}
+	after := []Finding{
+		{Path: "GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Relationships"},
+		{Path: "GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Language › Order"},
+		{Path: "billing/GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Relationships"},
+	}
+	assert.Equal(t, after[1:], Introduced(before, after))
+}

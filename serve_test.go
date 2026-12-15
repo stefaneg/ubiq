@@ -30,7 +30,8 @@ func TestServeAcceptsEveryFlagInDevDirectModeAndListens(t *testing.T) {
 	// the address is taken, so getting as far as listening is the proof every flag passed
 	msg := refusal(t, "-origin", "file:///srv/handbook.git", "-listen", taken.Addr().String(),
 		"-person", "Ada Lovelace <ada@example.com>", "-ca", "ca.pem", "-writer-claim", "email",
-		"-writers", "ada@example.com,bob@example.com", "-committer", "ubiq-bot <bot@example.com>")
+		"-writers", "ada@example.com,bob@example.com", "-committer", "ubiq-bot <bot@example.com>",
+		"-batch-limit", "50")
 	assert.Contains(t, msg, "address already in use")
 }
 
@@ -120,4 +121,20 @@ func TestServeRefusesACommitterThatIsNotNameAndEmail(t *testing.T) {
 	assert.Equal(t, `ubiq serve: -committer "bot" is not "Name <email>".`,
 		refusal(t, "-origin", "/srv/handbook.git", "-writers", "w", "-person", "Ada Lovelace <ada@example.com>",
 			"-committer", "bot"))
+}
+
+func TestServeRefusesAStarMixedWithOtherWriters(t *testing.T) {
+	assert.Equal(t, `ubiq serve: -writers "*,ada@example.com" mixes * with other values; * stands alone, `+
+		`making every Person a Writer.`,
+		refusal(t, "-origin", "https://example.com/handbook.git", "-person", "Ada Lovelace <ada@example.com>",
+			"-writers", "*,ada@example.com"))
+}
+
+func TestServeRefusesABatchLimitBelowOne(t *testing.T) {
+	for _, limit := range []string{"0", "-3"} {
+		assert.Equal(t, "ubiq serve: -batch-limit "+limit+" is below 1, so no Batch could take a Change; "+
+			"give 1 or more.",
+			refusal(t, "-origin", "https://example.com/handbook.git", "-person", "Ada Lovelace <ada@example.com>",
+				"-writers", "*", "-batch-limit", limit))
+	}
 }

@@ -15,7 +15,6 @@ import (
 
 	"github.com/stefaneg/ubiq/internal/batch"
 	"github.com/stefaneg/ubiq/internal/glossarytest"
-	"github.com/stefaneg/ubiq/internal/health"
 	"github.com/stefaneg/ubiq/internal/person"
 )
 
@@ -55,7 +54,7 @@ func TestTheFourWriteToolsAreListedForAReaderAsWritesBesideTheReadTools(t *testi
 		readOnly[tool.Name] = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
 	}
 	assert.Equal(t, map[string]bool{
-		"lookup": true, "check": true, "health": true, "whoami": true,
+		"lookup": true, "check": true, "health": true, "whoami": true, "batch": true,
 		"define_term": false, "revise_term": false, "remove_term": false, "record_adr": false,
 	}, readOnly)
 }
@@ -311,27 +310,4 @@ func TestAStartRefusesACloneOfAnotherOrigin(t *testing.T) {
 	_, err = batch.Open(root, other, bot, &logBuffer{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not of "+other)
-}
-
-func TestNewFindingsTellsTermsOfTheSameNameInTwoContextsApart(t *testing.T) {
-	before := []health.Finding{
-		{Path: "GLOSSARY.md", Line: 5, Rule: "long", Name: "Order", Note: "3 sentences", Term: "shop/order"},
-	}
-	after := []health.Finding{
-		{Path: "GLOSSARY.md", Line: 7, Rule: "long", Name: "Order", Note: "3 sentences", Term: "shop/order"},
-		{Path: "billing/GLOSSARY.md", Line: 3, Rule: "long", Name: "Order", Note: "3 sentences", Term: "billing/order"},
-	}
-	assert.Equal(t, after[1:], newFindings(before, after))
-}
-
-func TestNewFindingsTellsUnresolvedPhrasesApartByFileAndWhere(t *testing.T) {
-	before := []health.Finding{
-		{Path: "GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Relationships"},
-	}
-	after := []health.Finding{
-		{Path: "GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Relationships"},
-		{Path: "GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Language › Order"},
-		{Path: "billing/GLOSSARY.md", Rule: "unresolved", Name: "Ghost", Note: "Shop: Relationships"},
-	}
-	assert.Equal(t, after[1:], newFindings(before, after))
 }

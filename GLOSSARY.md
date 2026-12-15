@@ -139,12 +139,13 @@ A **Person** the **Identity Provider** admits, who may read the **Domain Model**
 _Avoid_: viewer, guest, visitor
 
 **Writer**:
-A **Person** whose identity satisfies the **Deployment**'s **Writer Rule**, who may make **Changes**. Every other
-**Person** is a **Reader**.
+A **Person** whose identity satisfies the **Deployment**'s **Writer Rule**, who may make **Changes** up to the
+**Batch Limit**. Every other **Person** is a **Reader**.
 _Avoid_: editor, contributor, author
 
 **Writer Rule**:
-The claim name and accepted values a **Deployment** configures to tell a **Writer** from a **Reader**.
+The claim name and accepted values a **Deployment** configures to tell a **Writer** from a **Reader**, or `*` alone
+to make every **Person** a **Writer**.
 _Avoid_: allowlist, ACL, permission, role mapping
 
 ### Changes
@@ -161,6 +162,11 @@ _Avoid_: main, master, trunk
 One **Person**'s **Changes** on that **Person**'s own branch that a **Maintainer** has not yet merged into the
 **Default Branch**. A **Person** whose every **Change** is merged has no Batch.
 _Avoid_: round, change set, pending changes, outstanding changes
+
+**Batch Limit**:
+The most **Terms** and **ADRs** a **Deployment** lets one **Batch** change before it refuses that **Writer**'s next
+**Change**.
+_Avoid_: cap, quota
 
 **Maintainer**:
 A **Person** who commits to the **Default Branch** directly, and so is the one who merges each **Batch** into it.

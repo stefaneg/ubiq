@@ -39,6 +39,7 @@ locals {
     IDP_CLIENT_SECRET = var.idp_client_secret
     WRITER_CLAIM      = var.writer_claim
     WRITERS           = join(",", [for w in var.writers : trimspace(w)])
+    BATCH_LIMIT       = tostring(var.batch_limit)
     ORIGIN            = var.origin
     PUSH_ACCOUNT      = var.push_account
     PUSH_TOKEN        = var.push_token

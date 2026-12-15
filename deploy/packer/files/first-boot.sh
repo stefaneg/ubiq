@@ -9,6 +9,7 @@ env=/etc/ubiq/provision.env
 source "$env"
 : "${DOMAIN:?}" "${IDP_ISSUER:?}" "${IDP_CLIENT_ID:?}" "${IDP_CLIENT_SECRET:?}" "${WRITER_CLAIM:?}" "${WRITERS:?}"
 : "${ORIGIN:?}" "${PUSH_ACCOUNT:?}" "${PUSH_TOKEN:?}" "${COMMITTER:?}"
+BATCH_LIMIT=${BATCH_LIMIT:-100}
 
 # render prints the file $1 with each placeholder @NAME@ replaced by its value, given as NAME VALUE pairs.
 render() {
@@ -58,6 +59,7 @@ render "$unit" \
 	DOMAIN "$(unit "$DOMAIN")" \
 	WRITER_CLAIM "$(unit "$WRITER_CLAIM")" \
 	WRITERS "$(unit "$WRITERS")" \
+	BATCH_LIMIT "$(unit "$BATCH_LIMIT")" \
 	COMMITTER "$(unit "$COMMITTER")" \
 	>"$unit.new"
 mv "$unit.new" "$unit"

@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 )
 
 const (
@@ -20,14 +18,28 @@ const (
 // skill describes. With a GLOSSARY-MAP.md, the contexts are the glossaries its Contexts section links; without one,
 // the root GLOSSARY.md is the only context.
 func Load(root string) (*Model, error) {
-	links, mapLines, err := contextLinks(root)
+	return load(dirSource(root))
+}
+
+// LoadTree is Load on a tree in the git repository at repo, read without a checkout. rev is any tree-ish git
+// knows there: a commit or tree object id, a branch, a ref such as origin/main, or "<rev>^{tree}".
+func LoadTree(repo, rev string) (*Model, error) {
+	src, err := newGitTree(repo, rev)
+	if err != nil {
+		return nil, err
+	}
+	return load(src)
+}
+
+func load(src source) (*Model, error) {
+	links, mapLines, err := contextLinks(src)
 	if err != nil {
 		return nil, err
 	}
 	var contexts []*rawContext
 	byKey := map[string]*rawContext{}
 	for _, l := range links {
-		rc, err := parseContext(l.rel, filepath.Join(root, filepath.FromSlash(l.rel)))
+		rc, err := parseContext(src, l.rel)
 		if err != nil {
 			return nil, err
 		}
@@ -45,7 +57,7 @@ func Load(root string) (*Model, error) {
 		byKey[rc.key] = rc
 		contexts = append(contexts, rc)
 	}
-	adrs, err := parseADRs(root, contexts)
+	adrs, err := parseADRs(src, contexts)
 	if err != nil {
 		return nil, err
 	}
@@ -53,12 +65,12 @@ func Load(root string) (*Model, error) {
 	return build(contexts, statements, headings, adrs), nil
 }
 
-// contextLinks lists the context glossaries under root and returns the context map's lines, nil without a map.
-func contextLinks(root string) ([]contextLink, []string, error) {
-	lines, err := readLines(filepath.Join(root, MapFile))
+// contextLinks lists the context glossaries in src and returns the context map's lines, nil without a map.
+func contextLinks(src source) ([]contextLink, []string, error) {
+	lines, err := readLines(src, MapFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Stat(filepath.Join(root, glossaryFile)); errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, fmt.Errorf("no %s or %s under %s", MapFile, glossaryFile, root)
+		if _, err := src.read(glossaryFile); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, fmt.Errorf("no %s or %s under %s", MapFile, glossaryFile, src)
 		}
 		return []contextLink{{rel: glossaryFile}}, nil, nil
 	}

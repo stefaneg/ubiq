@@ -1,5 +1,5 @@
 // Package batch is the Batch repository: the clone of origin the Server owns, and the views it serves by key, one on
-// the default branch and one on each Person's Batch, where that Person's Changes land. It shells out to the host's
+// the Default Branch and one on each Person's Batch, where that Person's Changes land. It shells out to the host's
 // git, treats the clone as a cache of origin, and gives each view its own git worktree and lock, which serialises
 // Changes and that reads share; see docs/server.md and docs/adr/0010-each-persons-changes-land-on-their-own-batch.md.
 package batch
@@ -36,16 +36,17 @@ type Repository struct {
 
 	log io.Writer
 
-	shared sync.Mutex // one git operation at a time that writes the clone's shared refs or worktree list
-	mu     sync.Mutex // guards views
-	views  map[Key]*View
+	shared      sync.Mutex // one git operation at a time that writes the clone's shared refs or worktree list
+	mu          sync.Mutex // guards views and defaultName
+	views       map[Key]*View
+	defaultName string // the Default Branch's name, as askDefaultBranch last learned it from origin
 }
 
-// Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the default branch
+// Key names a view: DefaultBranch, or a Person's Batch, a branch the view keeps checked out with the Default Branch
 // merged in.
 type Key string
 
-// DefaultBranch is the key of the view on the default branch alone, the clone's own working tree. No Change lands
+// DefaultBranch is the key of the view on the Default Branch alone, the clone's own working tree. No Change lands
 // there.
 const DefaultBranch Key = ""
 
@@ -70,10 +71,10 @@ func KeyFor(email string) (Key, error) {
 	return k, nil
 }
 
-// String names the view k keys in a sentence: the default branch, or the Batch and its branch.
+// String names the view k keys in a sentence: the Default Branch, or the Batch and its branch.
 func (k Key) String() string {
 	if k == DefaultBranch {
-		return "the default branch"
+		return "the Default Branch"
 	}
 	return "the Batch " + string(k)
 }
@@ -103,7 +104,7 @@ type Landed struct {
 }
 
 // Open clones origin into root when root holds no repository and reuses the clone otherwise, refusing a clone of
-// another origin, then prepares the view on the default branch so that reads see it. A view that cannot be prepared is
+// another origin, then prepares the view on the Default Branch so that reads see it. A view that cannot be prepared is
 // logged to log and is not fatal: the clone serves as it stands. committer commits every Change.
 func Open(root, origin string, committer Identity, log io.Writer) (*Repository, error) {
 	if !strings.Contains(origin, "://") {
@@ -153,14 +154,14 @@ func (r *Repository) View(key Key) (*View, error) {
 	}
 	err := r.fetch()
 	if err == nil {
-		err = v.update()
+		err = v.prepare()
 	}
 	v.note(err)
 	return v, nil
 }
 
 // OnOrigin tells whether origin has the branch key names, as the clone last fetched or pushed it. Origin always has
-// the default branch.
+// the Default Branch.
 func (r *Repository) OnOrigin(key Key) bool {
 	if key == DefaultBranch {
 		return true
@@ -183,15 +184,37 @@ func (r *Repository) addWorktree(dir string) error {
 	return err
 }
 
-// Refresh fetches origin and brings the view on the default branch up to date with no Change, so that its reads see
-// what has reached the default branch since, and every read sees which Batches origin has. A Person's Batch is brought
-// up to date on first use and before each Change. A view that cannot be brought up to date is logged, once until the
-// reason changes, and serves as it stands.
+// Refresh fetches origin once and brings every open view up to date with no Change, so that reads see what has
+// reached origin since: the view on the Default Branch, and each Person's Batch with the Default Branch merged in, or
+// the Default Branch alone once origin no longer has the Batch. A view that cannot be brought up to date is logged,
+// once until the reason changes, and serves as it stands.
 func (r *Repository) Refresh() {
+	err := r.fetch()
+	name := ""
+	if err == nil {
+		name, err = r.askDefaultBranch()
+	}
 	r.mu.Lock()
-	v := r.views[DefaultBranch]
+	views := make([]*View, 0, len(r.views))
+	for _, v := range r.views {
+		views = append(views, v)
+	}
 	r.mu.Unlock()
-	v.Refresh()
+	for _, v := range views {
+		v.holding(func() error {
+			if err != nil {
+				return err
+			}
+			return v.prepareOn(name)
+		})
+	}
+}
+
+// holding runs prepare holding the view alone, and notes why the view could not be prepared.
+func (v *View) holding(prepare func() error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.note(prepare())
 }
 
 // fetch fetches origin into the clone, holding its shared refs.
@@ -202,19 +225,11 @@ func (r *Repository) fetch() error {
 	return err
 }
 
+// Root is the clone's directory, in which State's trees can be read.
+func (r *Repository) Root() string { return r.root }
+
 // Root is the directory the view's files are checked out in.
 func (v *View) Root() string { return v.root }
-
-// Refresh fetches origin and brings the view up to date with no Change; see Repository.Refresh.
-func (v *View) Refresh() {
-	err := v.repo.fetch()
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if err == nil {
-		err = v.update()
-	}
-	v.note(err)
-}
 
 // Reading holds off every Change and Refresh of the view until release is called, so that a read of the view sees
 // it whole: never a merge in conflict, a file a Change has written but not committed or pushed, or a checkout half
@@ -222,6 +237,18 @@ func (v *View) Refresh() {
 func (v *View) Reading() (release func()) {
 	v.mu.RLock()
 	return v.mu.RUnlock
+}
+
+// TookIn is the commit of the Default Branch the view last took in, as the clone last fetched it: the Default Branch
+// itself once merged in, or, while the Batch conflicts with it, where the Batch last merged it. A Batch's diff is
+// read from there, so it holds only the Batch's own Changes.
+func (v *View) TookIn() (Treeish, error) {
+	name, err := v.repo.defaultBranch()
+	if err != nil {
+		return "", err
+	}
+	base, err := v.git(nil, "merge-base", "HEAD", "origin/"+name)
+	return Treeish(base), err
 }
 
 // note logs why the view could not be prepared, unless it logged the same reason last time.
@@ -236,15 +263,15 @@ func (v *View) note(err error) {
 	v.failing = reason
 }
 
-// Change lands one Change in the Batch the view is on: it fetches origin and checks the Batch out with the default
-// branch merged in, runs apply on the view, and commits what apply changed, authored by author and committed by the
-// Server, then pushes. When origin refuses the push because the Batch moved, it fetches and runs apply once more on
-// the Batch as it now is; when origin refuses that push too, the Change is refused and git's reason logged. When
-// apply fails or the push is refused, nothing lands and the view is left as the Batch on origin, so reads never show
-// a Change origin does not have. The view on DefaultBranch refuses every Change.
+// Change lands one Change in the Batch the view is on: it fetches origin and checks the Batch out with the Default
+// Branch merged in, or alone when that merge conflicts, runs apply on the view, and commits what apply changed,
+// authored by author and committed by the Server, then pushes. When origin refuses the push because the Batch moved,
+// it fetches and runs apply once more on the Batch as it now is; when origin refuses that push too, the Change is
+// refused and git's reason logged. When apply fails or the push is refused, nothing lands and the view is left as the
+// Batch on origin, so reads never show a Change origin does not have. The view on DefaultBranch refuses every Change.
 func (v *View) Change(author Identity, apply func() (Commit, error)) (Landed, error) {
 	if v.key == DefaultBranch {
-		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the default branch.")
+		return Landed{}, errors.New("A Change lands only on a Person's Batch, never on the Default Branch.")
 	}
 	landed, err := v.land(author, apply)
 	var rejected *rejectedPush
@@ -270,10 +297,11 @@ func (v *View) land(author Identity, apply func() (Commit, error)) (Landed, erro
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if err == nil {
-		err = v.update()
+		err = v.prepare()
 	}
 	v.note(err)
-	if err != nil {
+	var conflicting *conflict
+	if err != nil && !errors.As(err, &conflicting) {
 		return Landed{}, err
 	}
 	c, err := apply()
@@ -301,57 +329,93 @@ func (v *View) push() error {
 	return err
 }
 
-// update checks out what the view's key names, as the clone last fetched it: for DefaultBranch, the default branch as
-// origin has it; for a Person's Batch, that Batch with the default branch merged in.
-func (v *View) update() error {
-	main, err := v.defaultBranch()
+// prepare checks out what the view's key names, as the clone last fetched it: for DefaultBranch, the Default Branch
+// as origin has it; for a Person's Batch, that Batch with the Default Branch merged in, or, when the merge conflicts,
+// the Batch alone as origin has it and a *conflict saying so.
+func (v *View) prepare() error {
+	name, err := v.repo.askDefaultBranch()
 	if err != nil {
 		return err
 	}
-	if v.key == DefaultBranch {
-		return v.checkout(main, "origin/"+main)
-	}
-	if err := v.checkoutBatch(main); err != nil {
-		return err
-	}
-	return v.mergeDefault(main)
+	return v.prepareOn(name)
 }
 
-// checkoutBatch checks out the view's Batch as origin has it, or from the default branch main when origin has none.
-func (v *View) checkoutBatch(main string) error {
+// prepareOn is prepare, given the Default Branch's name.
+func (v *View) prepareOn(defaultName string) error {
+	if v.key == DefaultBranch {
+		return v.checkout(defaultName, "origin/"+defaultName)
+	}
+	if err := v.checkoutBatch(defaultName); err != nil {
+		return err
+	}
+	return v.mergeDefault(defaultName)
+}
+
+// checkoutBatch checks out the view's Batch as origin has it, or from the Default Branch, named defaultName, when
+// origin has none.
+func (v *View) checkoutBatch(defaultName string) error {
 	start := "origin/" + string(v.key)
 	if _, err := v.git(nil, "rev-parse", "--verify", "--quiet", "refs/remotes/"+start); err != nil {
-		start = "origin/" + main
+		start = "origin/" + defaultName
 	}
 	return v.checkout(string(v.key), start)
 }
 
-// mergeDefault merges the default branch main into the view's Batch. A merge in conflict is aborted and refuses,
-// naming the conflicting files.
-func (v *View) mergeDefault(main string) error {
-	_, err := v.git(v.repo.committer.env("COMMITTER", "AUTHOR"), "merge", "--quiet", "--no-edit", "origin/"+main)
+// conflict is a Batch the Default Branch does not merge into cleanly. The view is then the Batch alone, as origin
+// has it, and a Change still lands on it; see docs/adr/0011-a-batch-in-conflict-still-takes-changes.md.
+type conflict struct {
+	batch       Key
+	defaultName string
+	files       []string
+}
+
+func (c *conflict) Error() string {
+	return fmt.Sprintf("The Batch %s conflicts with the Default Branch %s in %s, so Changes land on it without %s "+
+		"merged in until a Maintainer merges %s into %s and pushes.", string(c.batch), c.defaultName,
+		prose.List(c.files), c.defaultName, c.defaultName, string(c.batch))
+}
+
+// mergeDefault merges the Default Branch, named defaultName, into the view's Batch. A merge in conflict is aborted,
+// leaving the Batch as it was, and answers a *conflict naming the conflicting files.
+func (v *View) mergeDefault(defaultName string) error {
+	_, err := v.git(v.repo.committer.env("COMMITTER", "AUTHOR"), "merge", "--quiet", "--no-edit",
+		"origin/"+defaultName)
 	if err == nil {
 		return nil
 	}
 	files, _ := v.git(nil, "diff", "--name-only", "--diff-filter=U")
 	_, _ = v.git(nil, "merge", "--abort")
 	if files == "" {
-		return fmt.Errorf("merge the default branch %s into %s: %w", main, v.key, err)
+		return fmt.Errorf("merge the Default Branch %s into %s: %w", defaultName, v.key, err)
 	}
-	return fmt.Errorf("The Batch %s conflicts with the default branch %s in %s, so Changes are refused until a "+
-		"Maintainer merges %s into %s and pushes.", string(v.key), main, prose.List(strings.Fields(files)), main,
-		string(v.key))
+	return &conflict{batch: v.key, defaultName: defaultName, files: strings.Fields(files)}
 }
 
-// defaultBranch is the branch origin's HEAD points at, asked of origin since a fetch does not refresh it.
-func (v *View) defaultBranch() (string, error) {
-	out, err := v.git(nil, "ls-remote", "--symref", "origin", "HEAD")
+// defaultBranch is the Default Branch's name as askDefaultBranch last learned it, without asking origin again, or
+// asked of origin when it has not yet. Reads use it; preparing a view asks origin each time.
+func (r *Repository) defaultBranch() (string, error) {
+	r.mu.Lock()
+	name := r.defaultName
+	r.mu.Unlock()
+	if name != "" {
+		return name, nil
+	}
+	return r.askDefaultBranch()
+}
+
+// askDefaultBranch is the Default Branch's name, the branch origin's HEAD points at, asked of origin since a fetch
+// does not refresh it, and remembered for defaultBranch.
+func (r *Repository) askDefaultBranch() (string, error) {
+	out, err := run(r.root, nil, "ls-remote", "--symref", "origin", "HEAD")
 	if err != nil {
 		return "", err
 	}
 	for _, line := range strings.Split(out, "\n") {
 		if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
 			name, _, _ := strings.Cut(ref, "\t")
+			r.mu.Lock()
+			r.defaultName = name
+			r.mu.Unlock()
 			return name, nil
 		}
 	}
@@ -402,13 +466,36 @@ func (v *View) git(env []string, args ...string) (string, error) {
 // run runs the host's git in dir and returns its trimmed output. git never prompts: a missing credential is an
 // error, not a hang.
 func run(dir string, env []string, args ...string) (string, error) {
+	out, err := output(dir, env, args...)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// output runs the host's git in dir, as run does, and returns all it printed, even when it fails, which a *gitError
+// tells.
+func output(dir string, env []string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(stderr.String()+" "+err.Error()))
+		return out.String(), &gitError{args: args, stderr: stderr.String(), err: err}
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.String(), nil
 }
+
+// gitError is git failing: the command, what it said on stderr, and why it failed, an *exec.ExitError when it ran.
+type gitError struct {
+	args   []string
+	stderr string
+	err    error
+}
+
+func (e *gitError) Error() string {
+	return fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), strings.TrimSpace(e.stderr+" "+e.err.Error()))
+}
+
+func (e *gitError) Unwrap() error { return e.err }

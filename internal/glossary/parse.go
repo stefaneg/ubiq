@@ -1,9 +1,7 @@
 package glossary
 
 import (
-	"bufio"
 	"fmt"
-	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -52,21 +50,6 @@ var (
 	reBullet   = regexp.MustCompile(`^(\s*)[-*] (.*)$`)
 )
 
-func readLines(path string) ([]string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []string
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	for sc.Scan() {
-		out = append(out, sc.Text())
-	}
-	return out, sc.Err()
-}
-
 // heading is one "##" to "######" heading of a document.
 type heading struct {
 	level int
@@ -77,13 +60,13 @@ type heading struct {
 // parseContext reads one glossary file: a "#" heading naming the context, an intro before the first "##" heading,
 // and Term entries under any heading. A Term's Cluster is the nearest heading above it, skipping one named Language,
 // or none without one; the text between that heading and the Cluster's first Term is the Cluster's intro. Fenced
-// code is skipped. displayPath is the path shown to readers; path is where it is read from. The caller sets the key.
-func parseContext(displayPath, path string) (*rawContext, error) {
-	lines, err := readLines(path)
+// code is skipped. rel is the glossary's path in src. The caller sets the key.
+func parseContext(src source, rel string) (*rawContext, error) {
+	lines, err := readLines(src, rel)
 	if err != nil {
-		return nil, fmt.Errorf("read glossary %s: %w", displayPath, err)
+		return nil, fmt.Errorf("read glossary %s: %w", rel, err)
 	}
-	rc := &rawContext{path: displayPath, clusters: map[string]*rawCluster{}}
+	rc := &rawContext{path: rel, clusters: map[string]*rawCluster{}}
 	getCluster := func(name string) *rawCluster {
 		if c, ok := rc.clusters[name]; ok {
 			return c

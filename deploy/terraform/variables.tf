@@ -53,11 +53,27 @@ variable "writer_claim" {
 
 variable "writers" {
   type        = list(string)
-  description = "The Writer Rule's accepted values."
+  description = "The Writer Rule's accepted values, or [\"*\"] alone to make every Person a Writer."
 
   validation {
     condition     = length(var.writers) > 0 && alltrue([for w in var.writers : trimspace(w) != "" && !strcontains(w, ",")])
     error_message = "writers needs at least one value, none empty and none holding a comma."
+  }
+
+  validation {
+    condition     = length(var.writers) == 1 || !contains([for w in var.writers : trimspace(w)], "*")
+    error_message = "writers mixes \"*\" with other values; \"*\" stands alone, making every Person a Writer."
+  }
+}
+
+variable "batch_limit" {
+  type        = number
+  default     = 100
+  description = "The Batch Limit: the most Terms and ADRs one Batch may change."
+
+  validation {
+    condition     = var.batch_limit >= 1 && floor(var.batch_limit) == var.batch_limit
+    error_message = "batch_limit is a whole number, 1 or more."
   }
 }
 
