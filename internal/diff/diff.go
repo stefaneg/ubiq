@@ -79,15 +79,7 @@ func Between(before, after *glossary.Model) Diff {
 			return cmp.Or(cmp.Compare(x.Context, y.Context), cmp.Compare(x.Name(), y.Name()))
 		})
 	}
-	had := map[string]bool{}
-	for _, a := range before.ADRs {
-		had[a.Path] = true
-	}
-	for _, a := range after.ADRs {
-		if !had[a.Path] {
-			d.Recorded = append(d.Recorded, a)
-		}
-	}
+	d.Recorded = recorded(before, after)
 	slices.SortFunc(d.Recorded, func(x, y glossary.ADR) int { return cmp.Compare(x.Path, y.Path) })
 	d.Statements = statements(before.Statements, after.Statements)
 	return d
@@ -101,8 +93,37 @@ func (d Diff) Empty() bool {
 // Terms is how many Terms d defines, revises or removes.
 func (d Diff) Terms() int { return len(d.Defined) + len(d.Revised) + len(d.Removed) }
 
-// Counted is how many Terms and ADRs d changes, what a Batch Limit holds a Batch to.
-func (d Diff) Counted() int { return d.Terms() + len(d.Recorded) }
+// Counted is how many Terms and ADRs the Diff from before to after changes, what a Batch Limit holds a Batch to,
+// counted without reading how each revised Term's definition is reworded or what Findings and Statements change.
+func Counted(before, after *glossary.Model) int {
+	n := len(recorded(before, after))
+	for id, a := range after.Terms {
+		if b, ok := before.Terms[id]; !ok || revised(b, a) {
+			n++
+		}
+	}
+	for id := range before.Terms {
+		if _, ok := after.Terms[id]; !ok {
+			n++
+		}
+	}
+	return n
+}
+
+// recorded is the ADRs after has that before does not.
+func recorded(before, after *glossary.Model) []glossary.ADR {
+	had := map[string]bool{}
+	for _, a := range before.ADRs {
+		had[a.Path] = true
+	}
+	var out []glossary.ADR
+	for _, a := range after.ADRs {
+		if !had[a.Path] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
 
 // revised tells whether the Term a reads otherwise than b: its definition, Avoided Words or Cluster.
 func revised(b, a *glossary.Term) bool {

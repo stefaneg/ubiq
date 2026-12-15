@@ -100,8 +100,8 @@ func (o Options) withinLimit(v *batch.View, k batch.Key, before, after *glossary
 	if err != nil {
 		return err
 	}
-	n := diff.Between(took, after).Counted()
-	if n <= o.BatchLimit || n <= diff.Between(took, before).Counted() {
+	n := diff.Counted(took, after)
+	if n <= o.BatchLimit || n <= diff.Counted(took, before) {
 		return nil
 	}
 	return errors.New(prose.Sentence(fmt.Sprintf("%s would change more Terms and ADRs than this Server's Batch "+
